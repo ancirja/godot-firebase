@@ -47,10 +47,11 @@ extension FirestoreTests {
 
 		sut.getCollection(FirestoreFixtures.defaultCollection)
 
-		// The documents field is a Godot Dictionary (void *); we verify via
-		// the ObjC getRawData pointer indirectly — checking that collection is
-		// correct is the safe cross-language assertion here.
-		XCTAssertEqual(emitter.collectionQueryResults.count, 1)
+		let result = emitter.lastCollectionQueryResult
+		for (documentId, name) in ["doc-1": "Alice", "doc-2": "Bob", "doc-3": "Carol"] {
+			let fields = result?.document(withId: documentId)?.documentDataAsDictionary()
+			XCTAssertEqual(fields?["name"] as? String, name)
+		}
 	}
 
 	func test_getCollection_emptyCollection_emitsSuccessWithNoDocuments() {
@@ -106,6 +107,17 @@ extension FirestoreTests {
 		XCTAssertEqual(emitter.queryResults.first?.result.collection, "profiles")
 		XCTAssertEqual(emitter.queryResults.first?.result.documentIds(), ["b", "a"])
 		XCTAssertTrue(emitter.queryFailures.isEmpty)
+	}
+
+	func test_runQuery_emitsDocumentsInAndroidShape() {
+		backend.queryRows = [(id: "a", data: ["stars": 3])]
+
+		sut.runQuery("r1", collection: "profiles", queryJson: "{}")
+
+		let document = emitter.queryResults.first?.result.document(withId: "a")
+		XCTAssertEqual(document?.collection, "profiles")
+		XCTAssertEqual(document?.documentId, "a")
+		XCTAssertEqual(document?.documentDataAsDictionary()["stars"] as? Int, 3)
 	}
 
 	func test_runQuery_passesParsedSpecToBackend() {
