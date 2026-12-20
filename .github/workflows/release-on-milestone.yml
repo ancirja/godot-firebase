@@ -120,8 +120,10 @@ jobs:
             --json number \
             --jq '.[].number | "- #\(.)"' || echo "- (No milestone issues linked)")
 
+          # Tag the commit the archives were built from, not the default branch's tip.
           gh release create "$TAG_NAME" \
             --draft \
+            --target "$GITHUB_SHA" \
             --title "${{ steps.plugin_config.outputs['plugin.pluginNodeName'] }} Plugin $TAG_NAME" \
             --notes "## New in this release:
 
