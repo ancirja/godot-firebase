@@ -65,6 +65,21 @@ extension FirestoreTests {
 		XCTAssertEqual(data["username"] as? String, "bob")
 	}
 
+	func test_getDocument_populatedData_bridgesNonAsciiStringCorrectly() {
+		backend.documentData = ["username": "Ștefan"]
+		sut.getDocument(FirestoreFixtures.defaultCollection, documentId: FirestoreFixtures.defaultDocumentId)
+
+		let data = emitter.lastDocumentQueryResult?.documentDataAsDictionary() ?? [:]
+		XCTAssertEqual(data["username"] as? String, "Ștefan")
+	}
+
+	func test_getCollection_failure_bridgesNonAsciiMessageCorrectly() {
+		backend.getCollectionError = FirestoreFixtures.makeError("Eroare de rețea")
+		sut.getCollection(FirestoreFixtures.defaultCollection)
+
+		XCTAssertEqual(emitter.lastCollectionQueryFailure?.error, "Eroare de rețea")
+	}
+
 	func test_getDocument_populatedData_bridgesBoolCorrectly() {
 		backend.documentData = ["verified": NSNumber(value: true)]
 		sut.getDocument(FirestoreFixtures.defaultCollection, documentId: FirestoreFixtures.defaultDocumentId)

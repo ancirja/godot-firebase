@@ -74,7 +74,7 @@ static const MethodInfo FIRESTORE_SIGNALS[] = { MethodInfo(SIGNAL_DOCUMENT_WRITT
 }
 
 - (void)emitAuthFailure:(NSString *)error {
-	self.plugin->emit_signal(SIGNAL_AUTH_FAILURE, String([error UTF8String]));
+	self.plugin->emit_signal(SIGNAL_AUTH_FAILURE, String::utf8([error UTF8String]));
 }
 
 - (void)emitLinkSuccess:(GodotFirebaseUser *)user {
@@ -82,7 +82,7 @@ static const MethodInfo FIRESTORE_SIGNALS[] = { MethodInfo(SIGNAL_DOCUMENT_WRITT
 }
 
 - (void)emitLinkFailure:(NSString *)error {
-	self.plugin->emit_signal(SIGNAL_LINK_FAILURE, String([error UTF8String]));
+	self.plugin->emit_signal(SIGNAL_LINK_FAILURE, String::utf8([error UTF8String]));
 }
 
 - (void)emitSignOutSuccess:(BOOL)success {

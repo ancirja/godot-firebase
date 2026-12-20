@@ -68,7 +68,7 @@ static Variant NSObjectToVariant(id obj) {
 	}
 
 	if ([obj isKindOfClass:[NSString class]]) {
-		return String([(NSString *)obj UTF8String]);
+		return String::utf8([(NSString *)obj UTF8String]);
 	}
 
 	if ([obj isKindOfClass:[NSNumber class]]) {
@@ -87,7 +87,7 @@ static Variant NSObjectToVariant(id obj) {
 		Dictionary dict;
 		NSDictionary *nsDict = (NSDictionary *)obj;
 		for (NSString *key in nsDict) {
-			dict[String([key UTF8String])] = NSObjectToVariant(nsDict[key]);
+			dict[String::utf8([key UTF8String])] = NSObjectToVariant(nsDict[key]);
 		}
 		return dict;
 	}
@@ -152,7 +152,7 @@ static Variant NSObjectToVariant(id obj) {
 
 - (void)setCollection:(NSString *)collection {
 	if (collection != nil) {
-		_data[GFBCollectionProperty] = String([collection UTF8String]);
+		_data[GFBCollectionProperty] = String::utf8([collection UTF8String]);
 	}
 }
 
@@ -164,7 +164,7 @@ static Variant NSObjectToVariant(id obj) {
 
 - (void)setDocumentId:(NSString *)documentId {
 	if (documentId != nil) {
-		_data[GFBDocumentIdProperty] = String([documentId UTF8String]);
+		_data[GFBDocumentIdProperty] = String::utf8([documentId UTF8String]);
 	}
 }
 
