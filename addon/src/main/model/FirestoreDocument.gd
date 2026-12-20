@@ -33,8 +33,10 @@ func set_document_id(a_document_id: String) -> FirestoreDocument:
 	return self
 
 
+# iOS stores the fields of collection and query documents flat in _data, while Android and
+# single-document reads nest them under document_data.
 func get_all_values() -> Dictionary:
-	return _data[DOCUMENT_DATA_PROPERTY]
+	return _data[DOCUMENT_DATA_PROPERTY] if _data.has(DOCUMENT_DATA_PROPERTY) else _data
 
 
 func set_all_values(a_document_data: Dictionary) -> FirestoreDocument:
@@ -43,11 +45,13 @@ func set_all_values(a_document_data: Dictionary) -> FirestoreDocument:
 
 
 func get_value(a_key):
-	return _data[DOCUMENT_DATA_PROPERTY][a_key] if _data[DOCUMENT_DATA_PROPERTY].has(a_key) else null
+	var fields: Dictionary = get_all_values()
+	return fields[a_key] if fields.has(a_key) else null
 
 
 func set_value(a_key, a_value) -> FirestoreDocument:
-	if not _data[DOCUMENT_DATA_PROPERTY]:
+	# Indexing the missing key of a new document would throw, so test it with has().
+	if not _data.has(DOCUMENT_DATA_PROPERTY):
 		_data[DOCUMENT_DATA_PROPERTY] = {}
 	_data[DOCUMENT_DATA_PROPERTY][a_key] = a_value
 	return self
