@@ -5,6 +5,14 @@
 name: Android CI
 
 on:
+  push:
+    paths:
+      - 'common/config/**'
+      - 'common/**/*.gradle.kts'
+      - 'android/config/**'
+      - 'android/src/**'
+      - 'android/**/*.gradle.kts'
+  workflow_dispatch:
   pull_request:
     branches: [ main ]
     paths:

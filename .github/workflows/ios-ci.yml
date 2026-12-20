@@ -5,6 +5,16 @@
 name: iOS CI
 
 on:
+  push:
+    paths:
+      - 'common/config/**'
+      - 'common/**/*.gradle.kts'
+      - 'ios/config/**'
+      - 'ios/src/**'
+      - 'ios/test/**'
+      - 'ios/**/*.gradle.kts'
+      - 'ios/*.xcodeproj/**'
+  workflow_dispatch:
   pull_request:
     branches: [ main ]
     paths:
