@@ -49,6 +49,8 @@ public:
 	void delete_document(String collection, String documentId);
 	void track_document(String collection, String documentId);
 	void stop_tracking_document(String collection, String documentId);
+	void run_query(String requestId, String collection, String queryJson);
+	void run_count(String requestId, String collection, String queryJson);
 
 	FirebasePlugin();
 	~FirebasePlugin();

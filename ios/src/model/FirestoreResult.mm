@@ -13,6 +13,7 @@
 
 static const String GFBCollectionProperty = "collection";
 static const String GFBDocumentsProperty = "documents";
+static const String GFBDocumentIdsProperty = "document_ids";
 
 // ---------------------------------------------------------------------------
 // Variant ← NSObject conversion (file-scope only)
@@ -124,6 +125,26 @@ static Variant NSObjectToVariant(id obj) {
 	if (dictionary != nil) {
 		_data[GFBDocumentsProperty] = NSObjectToVariant(dictionary);
 	}
+}
+
+// A PackedStringArray, as on Android, where the JNI bridge converts the String[] to one.
+- (void)populateDocumentIds:(NSArray<NSString *> *)documentIds {
+	PackedStringArray ids;
+	for (NSString *documentId in documentIds) {
+		ids.push_back(String::utf8([documentId UTF8String]));
+	}
+	_data[GFBDocumentIdsProperty] = ids;
+}
+
+- (NSArray<NSString *> *)documentIds {
+	NSMutableArray<NSString *> *ids = [NSMutableArray array];
+	if (_data.has(GFBDocumentIdsProperty)) {
+		PackedStringArray stored = _data[GFBDocumentIdsProperty];
+		for (const String &documentId : stored) {
+			[ids addObject:[NSString stringWithUTF8String:documentId.utf8().get_data()]];
+		}
+	}
+	return ids;
 }
 
 @end
