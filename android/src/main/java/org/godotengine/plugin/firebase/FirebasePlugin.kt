@@ -14,8 +14,26 @@ import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 
 import org.godotengine.plugin.firebase.model.FirestoreDocument
+import org.godotengine.plugin.firebase.model.RealtimeDatabaseSnapshot
 
 
+/**
+ * Godot Android plugin entry point.
+ *
+ * Notes for plugin authors targeting Godot 4.8+:
+ * - Lifecycle: `onMainCreate`, `onMain*` and the activity callbacks run on the host (UI) thread;
+ *   `onGodotSetupCompleted`, `onGodotMainLoopStarted` and `onGodotTerminating` run on the render
+ *   thread. Use `runOnHostThread` / `runOnRenderThread` to switch.
+ * - `Godot.alert()` (and `OS.alert()` from GDScript) now blocks the render thread until the dialog
+ *   is dismissed. Do not call it from the render thread, and expect frame rendering to pause while
+ *   it is shown.
+ * - Remote dependencies returned by the editor plugin's `_get_android_dependencies()` are resolved
+ *   inside the export project's `fusedDepsLib` module (com.android.fused-library), not in the app
+ *   module. Only `platform()` / `enforcedPlatform()` entries stay in the app module.
+ * - With the "gradle_build/minification" export option, R8 keeps every GodotPlugin subclass and
+ *   every `@UsedByGodot` member. Anything else reached via reflection needs a rule in
+ *   `android/config/consumer-rules.pro`.
+ */
 class FirebasePlugin(
     godot: Godot,
 ) : GodotPlugin(godot) {
@@ -27,6 +45,7 @@ class FirebasePlugin(
 
     private val auth = Authentication(this)
     private val firestore = Firestore(this)
+    private val database = RealtimeDatabase(this)
 
     override fun onMainCreate(activity: Activity?): View? {
         val act = activity ?: getActivity()
@@ -46,6 +65,7 @@ class FirebasePlugin(
         val signals: MutableSet<SignalInfo> = mutableSetOf()
         signals.addAll(auth.authSignals())
         signals.addAll(firestore.firestoreSignals())
+        signals.addAll(database.databaseSignals())
         Log.d(TAG, "Registering ${signals.size} signals")
                 return signals
     }
@@ -136,4 +156,30 @@ class FirebasePlugin(
     @UsedByGodot
             fun stop_tracking_document(collection: String, documentId: String) =
                 firestore.stopTrackingDocument(collection, documentId)
+
+
+    /**
+     * Realtime Database
+     */
+
+    @UsedByGodot
+    fun database_set_value(request: Dictionary) = database.setValue(RealtimeDatabaseSnapshot(request))
+
+    @UsedByGodot
+    fun database_push_value(request: Dictionary) = database.pushValue(RealtimeDatabaseSnapshot(request))
+
+    @UsedByGodot
+    fun database_update_children(request: Dictionary) = database.updateChildren(RealtimeDatabaseSnapshot(request))
+
+    @UsedByGodot
+    fun database_get_value(path: String) = database.getValue(path)
+
+    @UsedByGodot
+    fun database_remove_value(path: String) = database.removeValue(path)
+
+    @UsedByGodot
+    fun database_track_value(path: String) = database.trackValue(path)
+
+    @UsedByGodot
+    fun database_stop_tracking_value(path: String) = database.stopTrackingValue(path)
 }

@@ -14,7 +14,14 @@
 @class FirebasePluginSignalEmitter;
 @class Authentication;
 @class Firestore;
+@class RealtimeDatabase;
 
+// Notes for plugin authors targeting Godot 4.8+:
+// - GDCLASS types are no longer copy-assignable (the macro deletes operator=).
+//   Keep engine objects behind pointers, as this singleton does; never assign one
+//   Object-derived instance to another.
+// - The memdelete_notnull() macro was removed. memdelete() now ignores nullptr,
+//   so guard with a plain null check or call memdelete() directly.
 class FirebasePlugin : public Object {
 	GDCLASS(FirebasePlugin, Object);
 
@@ -23,6 +30,7 @@ private:
 	static FirebasePluginSignalEmitter *signalEmitter; // Signal emitter instance
 	static Authentication *authentication; // Authentication handler
 	static Firestore *firestore; // Firestore handler
+	static RealtimeDatabase *database; // Realtime Database handler
 
 	static void _bind_methods();
 
@@ -51,6 +59,15 @@ public:
 	void stop_tracking_document(String collection, String documentId);
 	void run_query(String requestId, String collection, String queryJson);
 	void run_count(String requestId, String collection, String queryJson);
+
+	// Realtime Database methods
+	void database_set_value(Dictionary request);
+	void database_push_value(Dictionary request);
+	void database_update_children(Dictionary request);
+	void database_get_value(String path);
+	void database_remove_value(String path);
+	void database_track_value(String path);
+	void database_stop_tracking_value(String path);
 
 	FirebasePlugin();
 	~FirebasePlugin();

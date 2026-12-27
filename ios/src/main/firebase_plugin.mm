@@ -14,11 +14,13 @@
 #import "FirestoreDocument.h"
 #import "FirestoreError.h"
 #import "FirestoreResult.h"
+#import "RealtimeDatabaseError.h"
+#import "RealtimeDatabaseSnapshot.h"
 
 #import "FirebasePluginSignalEmitter.h"
-#import "app_delegate_service.h"
 #import "firebase_logger.h"
 #import "firebase_plugin-Swift.h"
+#import "godot_app_delegate_service_apple_embedded.h"
 #import "godot_view_controller.h"
 
 #include "FirestoreSignals.h"
@@ -30,6 +32,8 @@
 + (int)getAuthSignalsCount;
 + (const MethodInfo *)getFirestoreSignals;
 + (int)getFirestoreSignalsCount;
++ (const MethodInfo *)getDatabaseSignals;
++ (int)getDatabaseSignalsCount;
 @end
 
 // ---------------------------------------------------------------------------
@@ -40,6 +44,14 @@
 - (instancetype)initWithDictionary:(Dictionary)dictionary;
 @end
 
+@interface RealtimeDatabaseSnapshot ()
+- (instancetype)initWithDictionary:(Dictionary)dictionary;
+@end
+
+static NSString *GFBToNSString(const String &string) {
+	return [NSString stringWithUTF8String:string.utf8().get_data()];
+}
+
 // ---------------------------------------------------------------------------
 
 FirebasePlugin *FirebasePlugin::instance = NULL;
@@ -47,6 +59,7 @@ FirebasePlugin *FirebasePlugin::instance = NULL;
 FirebasePluginSignalEmitter *FirebasePlugin::signalEmitter = nil;
 Authentication *FirebasePlugin::authentication = nil;
 Firestore *FirebasePlugin::firestore = nil;
+RealtimeDatabase *FirebasePlugin::database = nil;
 
 void FirebasePlugin::_bind_methods() {
 	// Authentication methods
@@ -74,6 +87,16 @@ void FirebasePlugin::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("run_query", "request_id", "collection", "query_json"), &FirebasePlugin::run_query);
 	ClassDB::bind_method(D_METHOD("run_count", "request_id", "collection", "query_json"), &FirebasePlugin::run_count);
 
+	// Realtime Database methods
+	ClassDB::bind_method(D_METHOD("database_set_value", "request"), &FirebasePlugin::database_set_value);
+	ClassDB::bind_method(D_METHOD("database_push_value", "request"), &FirebasePlugin::database_push_value);
+	ClassDB::bind_method(D_METHOD("database_update_children", "request"), &FirebasePlugin::database_update_children);
+	ClassDB::bind_method(D_METHOD("database_get_value", "path"), &FirebasePlugin::database_get_value);
+	ClassDB::bind_method(D_METHOD("database_remove_value", "path"), &FirebasePlugin::database_remove_value);
+	ClassDB::bind_method(D_METHOD("database_track_value", "path"), &FirebasePlugin::database_track_value);
+	ClassDB::bind_method(
+			D_METHOD("database_stop_tracking_value", "path"), &FirebasePlugin::database_stop_tracking_value);
+
 	// Authentication signals
 	const MethodInfo *authSignals = [FirebasePluginSignalEmitter getAuthSignals];
 	int authSignalCount = [FirebasePluginSignalEmitter getAuthSignalsCount];
@@ -86,6 +109,13 @@ void FirebasePlugin::_bind_methods() {
 	int firestoreSignalCount = [FirebasePluginSignalEmitter getFirestoreSignalsCount];
 	for (int i = 0; i < firestoreSignalCount; i++) {
 		ADD_SIGNAL(firestoreSignals[i]);
+	}
+
+	// Realtime Database signals
+	const MethodInfo *databaseSignals = [FirebasePluginSignalEmitter getDatabaseSignals];
+	int databaseSignalCount = [FirebasePluginSignalEmitter getDatabaseSignalsCount];
+	for (int i = 0; i < databaseSignalCount; i++) {
+		ADD_SIGNAL(databaseSignals[i]);
 	}
 }
 
@@ -196,6 +226,38 @@ void FirebasePlugin::run_count(String requestId, String collection, String query
 }
 
 // ---------------------------------------------------------------------------
+// Realtime Database methods
+// ---------------------------------------------------------------------------
+
+void FirebasePlugin::database_set_value(Dictionary request) {
+	[database setValue:[[RealtimeDatabaseSnapshot alloc] initWithDictionary:request]];
+}
+
+void FirebasePlugin::database_push_value(Dictionary request) {
+	[database pushValue:[[RealtimeDatabaseSnapshot alloc] initWithDictionary:request]];
+}
+
+void FirebasePlugin::database_update_children(Dictionary request) {
+	[database updateChildren:[[RealtimeDatabaseSnapshot alloc] initWithDictionary:request]];
+}
+
+void FirebasePlugin::database_get_value(String path) {
+	[database getValue:GFBToNSString(path)];
+}
+
+void FirebasePlugin::database_remove_value(String path) {
+	[database removeValue:GFBToNSString(path)];
+}
+
+void FirebasePlugin::database_track_value(String path) {
+	[database trackValue:GFBToNSString(path)];
+}
+
+void FirebasePlugin::database_stop_tracking_value(String path) {
+	[database stopTrackingValue:GFBToNSString(path)];
+}
+
+// ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
 
@@ -217,6 +279,7 @@ FirebasePlugin::FirebasePlugin() {
 	authentication = [[Authentication alloc] initWithEmitter:signalEmitter
 											  viewController:GDTAppDelegateService.viewController];
 	firestore = [[Firestore alloc] initWithEmitter:signalEmitter];
+	database = [[RealtimeDatabase alloc] initWithEmitter:signalEmitter];
 }
 
 FirebasePlugin::~FirebasePlugin() {
