@@ -149,7 +149,7 @@ class FirestoreQuerySpecTest {
             val spec =
                 FirestoreQuerySpec.parse(
                     """{"where": [["meta.country", "==", "RO"], ["stars", ">", 120],
-                                  ["__name__", "<", "uid-7"], ["__name__", "in", ["a", "b"]]],
+                        ["__name__", "<", "uid-7"], ["__name__", "in", ["a", "b"]]],
                         "order_by": [["stars", "desc"], ["__name__", "asc"]], "limit": 3}""",
                 )
 
