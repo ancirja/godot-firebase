@@ -254,6 +254,16 @@ final class AuthenticationTests: XCTestCase {
 		XCTAssertTrue(emitter.authSuccessUsers.isEmpty)
 	}
 
+	func test_signInWithGoogle_emitsAuthFailure_whenGoogleSignInIsNotConfigured() {
+		googleSignIn.prepareProblem = "No client id."
+
+		sut.signInWithGoogle()
+
+		XCTAssertEqual(emitter.authFailureErrors, ["Google Sign-In not initialized."])
+		XCTAssertTrue(emitter.linkFailureErrors.isEmpty)
+		XCTAssertEqual(googleSignIn.signInCalls, 0)
+	}
+
 	func test_signInWithGoogle_emitsAuthFailure_onGoogleSignInError() {
 		googleSignIn.signInError = Fixtures.makeError("Google error")
 
@@ -301,7 +311,7 @@ final class AuthenticationTests: XCTestCase {
 	//
 	// The link flow is:
 	//   linkAnonymousWithGoogle()
-	//     → presentGoogleSignInForLinking()          (MockGoogleSignIn fires sync)
+	//     → requestGoogleTokens(onFailure:onTokens:)  (MockGoogleSignIn fires sync)
 	//     → linkWithGoogle(idToken:accessToken:)
 	//     → auth.currentUser.link(with:completion:)  (MockAuthUser.link fires sync)
 	//     → getCurrentUser()                         (reads auth.currentUser)
@@ -400,6 +410,47 @@ final class AuthenticationTests: XCTestCase {
 
 		XCTAssertEqual(emitter.linkFailureErrors.first, "Google Sign-In not initialized.")
 		XCTAssertTrue(emitter.linkSuccessUsers.isEmpty)
+	}
+
+	func test_linkAnonymousWithGoogle_emitsLinkFailure_whenGoogleSignInIsNotConfigured() {
+		auth.currentUser = Fixtures.makeAnonymousUser()
+		googleSignIn.prepareProblem = "No client id."
+
+		sut.linkAnonymousWithGoogle()
+
+		XCTAssertEqual(emitter.linkFailureErrors, ["Google Sign-In not initialized."])
+		XCTAssertTrue(emitter.authFailureErrors.isEmpty)
+		XCTAssertEqual(googleSignIn.signInCalls, 0)
+	}
+
+	func test_linkAnonymousWithGoogle_rechecksTheUser_onceAnAccountIsChosen() {
+		auth.currentUser = Fixtures.makeAnonymousUser()
+		googleSignIn.holdsCompletions = true
+		sut.linkAnonymousWithGoogle()
+		let signedInUser = Fixtures.makeVerifiedUser()
+		var linkedSignedInUser = false
+		signedInUser.onLinkCallback = { linkedSignedInUser = true }
+		auth.currentUser = signedInUser
+
+		googleSignIn.pendingCompletions[0]("valid-token", "access-token", nil)
+
+		XCTAssertEqual(emitter.linkFailureErrors, ["Current user is not anonymous."])
+		XCTAssertFalse(linkedSignedInUser)
+		XCTAssertTrue(emitter.linkSuccessUsers.isEmpty)
+	}
+
+	func test_linkAnonymousWithGoogle_keepsLinking_whenAnEarlierRequestEnds() {
+		auth.currentUser = Fixtures.makeAnonymousUser()
+		googleSignIn.holdsCompletions = true
+		sut.linkAnonymousWithGoogle()
+		sut.linkAnonymousWithGoogle()
+
+		googleSignIn.pendingCompletions[0](nil, "", Fixtures.makeError("Cancelled"))
+		googleSignIn.pendingCompletions[1]("valid-token", "access-token", nil)
+
+		XCTAssertEqual(emitter.linkFailureErrors, ["Cancelled"])
+		XCTAssertEqual(emitter.linkSuccessUsers.count, 1)
+		XCTAssertTrue(emitter.authSuccessUsers.isEmpty)
 	}
 
 	func test_linkAnonymousWithGoogle_emitsLinkFailure_whenUserIsNilAfterLinkSucceeds() {

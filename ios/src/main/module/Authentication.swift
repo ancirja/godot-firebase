@@ -39,10 +39,6 @@ import UIKit
 	/// hierarchy, so there is no retain cycle in either context.
 	private var viewController: UIViewController?
 
-	/// Set to true before triggering Google Sign-In from linkAnonymousWithGoogle(),
-	/// cleared in the completion handler regardless of success or failure.
-	private var isLinkingAnonymous = false
-
 	// -----------------------------------------------------------------------
 	// MARK: Initialisers
 	// -----------------------------------------------------------------------
@@ -147,25 +143,12 @@ import UIKit
 	// MARK: signInWithGoogle
 
 	@objc public func signInWithGoogle() {
-		guard let viewController else {
-			NSLog("[\(Self.tag)] ViewController not set.")
-			emitter.emitAuthFailure("Google Sign-In not initialized.")
-			return
-		}
-		googleSignIn.signIn(withPresenting: viewController) { [weak self] idToken, accessToken, error in
-			guard let self else { return }
-			if let error {
-				NSLog("[\(Self.tag)] Google sign-in failed: \(error.localizedDescription)")
-				self.emitter.emitAuthFailure(error.localizedDescription)
-				return
+		requestGoogleTokens(
+			onFailure: { [weak self] message in self?.emitter.emitAuthFailure(message) },
+			onTokens: { [weak self] idToken, accessToken in
+				self?.authWithGoogle(idToken: idToken, accessToken: accessToken)
 			}
-			guard let idToken else {
-				NSLog("[\(Self.tag)] Google sign-in: missing ID token.")
-				self.emitter.emitAuthFailure("Google Sign-In: missing ID token.")
-				return
-			}
-			self.authWithGoogle(idToken: idToken, accessToken: accessToken)
-		}
+		)
 	}
 
 	// MARK: linkAnonymousWithGoogle
@@ -182,8 +165,12 @@ import UIKit
 			return
 		}
 		NSLog("[\(Self.tag)] Linking anonymous user (uid=\(currentUser.uid)) with Google.")
-		isLinkingAnonymous = true
-		presentGoogleSignInForLinking()
+		requestGoogleTokens(
+			onFailure: { [weak self] message in self?.emitter.emitLinkFailure(message) },
+			onTokens: { [weak self] idToken, accessToken in
+				self?.linkWithGoogle(idToken: idToken, accessToken: accessToken)
+			}
+		)
 	}
 
 	// MARK: isSignedIn
@@ -300,9 +287,15 @@ import UIKit
 	}
 
 	private func linkWithGoogle(idToken: String, accessToken: String) {
+		// Google's sheet was open for a while: check the user again.
 		guard let currentUser = auth.currentUser else {
 			NSLog("[\(Self.tag)] No user signed in during linkWithGoogle.")
 			emitter.emitLinkFailure("No user signed in.")
+			return
+		}
+		guard currentUser.isAnonymous else {
+			NSLog("[\(Self.tag)] The user is no longer anonymous during linkWithGoogle.")
+			emitter.emitLinkFailure("Current user is not anonymous.")
 			return
 		}
 		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
@@ -324,41 +317,35 @@ import UIKit
 		}
 	}
 
-	private func presentGoogleSignInForLinking() {
+	// Each request carries its own failure signal and continuation, so a link
+	// whose sheet is still open can never turn into a sign-in, or the other way
+	// round.
+	private func requestGoogleTokens(
+		onFailure: @escaping (String) -> Void,
+		onTokens: @escaping (_ idToken: String, _ accessToken: String) -> Void
+	) {
 		guard let viewController else {
 			NSLog("[\(Self.tag)] ViewController not set.")
-			isLinkingAnonymous = false
-			emitter.emitLinkFailure("Google Sign-In not initialized.")
+			onFailure("Google Sign-In not initialized.")
 			return
 		}
-		googleSignIn.signIn(
-			withPresenting: viewController
-		) { [weak self] idToken, accessToken, error in
-			guard let self else { return }
-			let wasLinking = self.isLinkingAnonymous
-			self.isLinkingAnonymous = false
-
+		if let problem = googleSignIn.prepareSignIn() {
+			NSLog("[\(Self.tag)] Google Sign-In not configured. \(problem)")
+			onFailure("Google Sign-In not initialized.")
+			return
+		}
+		googleSignIn.signIn(withPresenting: viewController) { idToken, accessToken, error in
 			if let error {
-				NSLog(
-					"[\(Self.tag)] Google sign-in failed during link: \(error.localizedDescription)"
-				)
-				if wasLinking {
-					self.emitter.emitLinkFailure(error.localizedDescription)
-				} else {
-					self.emitter.emitAuthFailure(error.localizedDescription)
-				}
+				NSLog("[\(Self.tag)] Google sign-in failed: \(error.localizedDescription)")
+				onFailure(error.localizedDescription)
 				return
 			}
 			guard let idToken else {
-				NSLog("[\(Self.tag)] Google sign-in (link): missing ID token.")
-				self.emitter.emitLinkFailure("Google Sign-In: missing ID token.")
+				NSLog("[\(Self.tag)] Google sign-in: missing ID token.")
+				onFailure("Google Sign-In: missing ID token.")
 				return
 			}
-			if wasLinking {
-				self.linkWithGoogle(idToken: idToken, accessToken: accessToken)
-			} else {
-				self.authWithGoogle(idToken: idToken, accessToken: accessToken)
-			}
+			onTokens(idToken, accessToken)
 		}
 	}
 }

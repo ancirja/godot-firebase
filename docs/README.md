@@ -533,6 +533,10 @@ Main (Node)
    - Enable all necessary Firebase features (Auth, Firestore, Realtime Database, etc.) that you plan to use
    - Download `GoogleService-Info.plist` and add it to your exported Xcode project
 		- If you use the Realtime Database, create the database first and download the file afterwards, so that it contains `DATABASE_URL`. Without it, `RealtimeDatabase` operations fail with an error.
+   - For Google Sign-In:
+		- Enable the Google provider under Authentication > Sign-in method, then download `GoogleService-Info.plist` again, so that it contains `CLIENT_ID` and `REVERSED_CLIENT_ID`. The plugin signs in with `CLIENT_ID` unless your `Info.plist` sets `GIDClientID`
+		- Register `REVERSED_CLIENT_ID` as a URL scheme of your app, for example in the iOS export preset's Application > Additional Plist Content: `<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>com.googleusercontent.apps.YOUR-CLIENT-ID</string></array></dict></array>`
+		- Without these, `sign_in_with_google()` and `link_anonymous_with_google()` fail with `Google Sign-In not initialized.`, and the Xcode log gives the reason
 - View Xcode logs while running the game for troubleshooting.
 - See [Godot iOS Export Troubleshooting](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html#troubleshooting).
 

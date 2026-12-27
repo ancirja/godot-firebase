@@ -205,13 +205,29 @@ final class MockGoogleSignIn: GoogleSignInProviding {
 	/// When non-nil, delivers this error instead of tokens.
 	var signInError: Error?
 
+	/// Returned by prepareSignIn(): nil means Google Sign-In is ready.
+	var prepareProblem: String?
+
+	/// When true, signIn keeps its completion in pendingCompletions instead of
+	/// calling it, like a sheet that is still open.
+	var holdsCompletions = false
+
+	private(set) var pendingCompletions: [(String?, String, Error?) -> Void] = []
+	private(set) var signInCalls = 0
 	private(set) var didSignOut = false
+
+	func prepareSignIn() -> String? {
+		prepareProblem
+	}
 
 	func signIn(
 		withPresenting viewController: UIViewController,
 		completion: @escaping (_ idToken: String?, _ accessToken: String, _ error: Error?) -> Void
 	) {
-		if let error = signInError {
+		signInCalls += 1
+		if holdsCompletions {
+			pendingCompletions.append(completion)
+		} else if let error = signInError {
 			completion(nil, "", error)
 		} else {
 			completion(idToken, accessToken, nil)
