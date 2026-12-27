@@ -4,7 +4,6 @@
 package org.godotengine.plugin.firebase
 
 import android.app.Activity
-import android.content.Intent
 import android.util.Log
 import android.view.View
 import org.godotengine.godot.Dictionary
@@ -51,14 +50,6 @@ class FirebasePlugin(
         val act = activity ?: getActivity()
         act?.let { auth.init(it) }
                 return super.onMainCreate(activity)
-    }
-
-    override fun onMainActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        intent: Intent?,
-    ) {
-        auth.handleActivityResult(requestCode, resultCode, intent)
     }
 
     override fun getPluginSignals(): MutableSet<SignalInfo> {

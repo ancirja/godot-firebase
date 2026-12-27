@@ -4,22 +4,15 @@
 package org.godotengine.plugin.firebase
 
 import android.app.Activity
-import android.content.Intent
 import android.content.res.Resources
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
-import com.google.android.gms.auth.api.signin.GoogleSignInClient
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.Status
-import com.google.android.gms.tasks.Task
-import com.google.firebase.Firebase
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import io.mockk.Runs
+import com.google.firebase.auth.GoogleAuthProvider
 import io.mockk.clearAllMocks
 import io.mockk.every
-import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.spyk
@@ -39,10 +32,11 @@ import org.junit.jupiter.api.Test
 /**
  * Unit-tests for [Authentication].
  *
- * Firebase and Google Play Services statics ([FirebaseAuth.getInstance],
- * [GoogleSignIn.getClient], etc.) are intercepted with MockK's [mockkStatic]
- * so no real Android runtime is required.  Every [Task] returned by the stubbed
- * auth calls invokes its listener synchronously via the helpers in [Fixtures],
+ * Firebase statics ([FirebaseAuth.getInstance], [GoogleAuthProvider.getCredential])
+ * are intercepted with MockK's [mockkStatic] so no real Android runtime is
+ * required, and a [FakeGoogleIdTokenSource] stands in for the account picker.
+ * Every Task returned by the stubbed auth calls invokes its listener synchronously
+ * via the helpers in [Fixtures], and the activity runs UI-thread work at once,
  * keeping tests entirely single-threaded.
  *
  * [mockkStatic] registrations are torn down in [tearDown] via [unmockkAll] so
@@ -58,7 +52,8 @@ class AuthenticationTest {
     private lateinit var mockFirebaseAuth: FirebaseAuth
     private lateinit var mockActivity: Activity
     private lateinit var mockResources: Resources
-    private lateinit var mockGoogleSignInClient: GoogleSignInClient
+    private lateinit var googleIdTokens: FakeGoogleIdTokenSource
+    private lateinit var mockGoogleCredential: AuthCredential
     private lateinit var mockGodot: Godot
     private lateinit var authentication: Authentication
 
@@ -86,13 +81,15 @@ class AuthenticationTest {
 
         mockActivity = mockk(relaxed = true)
         mockResources = mockk(relaxed = true)
-        mockGoogleSignInClient = mockk(relaxed = true)
+        every { mockActivity.runOnUiThread(any()) } answers { firstArg<Runnable>().run() }
 
-        mockkStatic(GoogleSignIn::class)
-        every { GoogleSignIn.getClient(any(), any()) } returns mockGoogleSignInClient
+        googleIdTokens = FakeGoogleIdTokenSource()
+        mockGoogleCredential = mockk()
+        mockkStatic(GoogleAuthProvider::class)
+        every { GoogleAuthProvider.getCredential(any(), any()) } returns mockGoogleCredential
 
         // 3. Instantiate the class under test
-        authentication = Authentication(mockPlugin)
+        authentication = Authentication(mockPlugin, googleIdTokens)
 
         // Wire Activity helpers for init()
         every { mockActivity.resources } returns mockResources
@@ -123,6 +120,41 @@ class AuthenticationTest {
         every { mockFirebaseAuth.currentUser } returns null
     }
 
+    /**
+     * Stands in for Credential Manager: answers each token request with [result]
+     * at once or, while it is null, keeps the request open in [pendingRequest];
+     * answers each clear with [clearError].
+     */
+    private class FakeGoogleIdTokenSource : GoogleIdTokenSource {
+        var result: GoogleIdTokenResult? = null
+        var clearError: Exception? = null
+        val requestedWebClientIds = mutableListOf<String>()
+        var pendingRequest: ((GoogleIdTokenResult) -> Unit)? = null
+        var clears = 0
+
+        override fun requestIdToken(
+            activity: Activity,
+            webClientId: String,
+            callback: (GoogleIdTokenResult) -> Unit,
+        ) {
+            requestedWebClientIds.add(webClientId)
+            val result = result
+            if (result == null) {
+                pendingRequest = callback
+            } else {
+                callback(result)
+            }
+        }
+
+        override fun clearCredentialState(
+            activity: Activity,
+            callback: (Exception?) -> Unit,
+        ) {
+            clears++
+            callback(clearError)
+        }
+    }
+
     // =========================================================================
     // init()
     // =========================================================================
@@ -131,18 +163,19 @@ class AuthenticationTest {
     @DisplayName("init()")
     inner class Init {
         @Test
-        @DisplayName("skips GoogleSignInClient creation when resource ID is not found")
+        @DisplayName("leaves Google sign-in unconfigured when the web client ID resource is missing")
         fun `missing resource id aborts silently`() {
             // Simulate resource not found
             every { mockResources.getIdentifier(any(), any(), any()) } returns 0
 
-            val freshAuth = Authentication(mockPlugin)
+            val freshAuth = Authentication(mockPlugin, googleIdTokens)
             freshAuth.init(mockActivity) // must not throw
 
-            // signInWithGoogle should fail gracefully because the client was never initialised
+            // signInWithGoogle should fail gracefully because there is no web client ID
             freshAuth.signInWithGoogle()
 
             verify { mockPlugin.emitGodotSignal("auth_failure", "Google Sign-In not initialized.") }
+            assertTrue(googleIdTokens.requestedWebClientIds.isEmpty())
         }
     }
 
@@ -368,32 +401,38 @@ class AuthenticationTest {
     @DisplayName("signOut()")
     inner class SignOut {
         @Test
-        @DisplayName("emits sign_out_success = true when Google sign-out completes")
-        fun `emits sign_out_success true on complete`() {
-            every { mockGoogleSignInClient.signOut() } returns Fixtures.completeSuccessTask()
-
+        @DisplayName("signs out of Firebase, forgets the Google account, then emits sign_out_success = true once")
+        fun `emits sign_out_success true once`() {
             authentication.signOut()
 
             verify { mockFirebaseAuth.signOut() }
+            assertEquals(1, googleIdTokens.clears)
+            verify(exactly = 1) { mockPlugin.emitGodotSignal("sign_out_success", any()) }
             verify { mockPlugin.emitGodotSignal("sign_out_success", true) }
         }
 
         @Test
-        @DisplayName("emits sign_out_success = false and auth_failure when Google sign-out fails")
-        fun `emits sign_out_success false and auth_failure on failure`() {
-            every {
-                mockGoogleSignInClient.signOut()
-            } returns Fixtures.completeFailureTask(RuntimeException("Sign-out failed"))
+        @DisplayName("still emits only sign_out_success = true when forgetting the Google account fails")
+        fun `emits only sign_out_success true when clearing fails`() {
+            googleIdTokens.clearError = RuntimeException("Clearing failed")
 
             authentication.signOut()
 
-            verify { mockPlugin.emitGodotSignal("sign_out_success", false) }
-            verify {
-                mockPlugin.emitGodotSignal(
-                    "auth_failure",
-                    "Failed to sign out: Sign-out failed",
-                )
-            }
+            verify(exactly = 1) { mockPlugin.emitGodotSignal("sign_out_success", any()) }
+            verify { mockPlugin.emitGodotSignal("sign_out_success", true) }
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_failure", any()) }
+        }
+
+        @Test
+        @DisplayName("emits sign_out_success = true without an activity")
+        fun `emits sign_out_success true without an activity`() {
+            val freshAuth = Authentication(mockPlugin, googleIdTokens)
+
+            freshAuth.signOut()
+
+            verify { mockFirebaseAuth.signOut() }
+            assertEquals(0, googleIdTokens.clears)
+            verify(exactly = 1) { mockPlugin.emitGodotSignal("sign_out_success", true) }
         }
     }
 
@@ -568,16 +607,92 @@ class AuthenticationTest {
         }
 
         @Test
-        @DisplayName("starts Google sign-in flow when current user is anonymous")
-        fun `starts google sign-in when user is anonymous`() {
-            signInAs(Fixtures.mockAnonymousFirebaseUser())
-            val signInIntent = mockk<Intent>()
-            every { mockGoogleSignInClient.signInIntent } returns signInIntent
-            every { mockActivity.startActivityForResult(any(), any()) } just Runs
+        @DisplayName("links the Google account chosen in the account picker")
+        fun `links the chosen google account`() {
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            signInAs(anonymousUser)
+            every { anonymousUser.linkWithCredential(any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(anonymousUser))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
 
             authentication.linkAnonymousWithGoogle()
 
-            verify { mockActivity.startActivityForResult(signInIntent, 9001) }
+            assertEquals(listOf("fake-web-client-id"), googleIdTokens.requestedWebClientIds)
+            verify { GoogleAuthProvider.getCredential("google-id-token", null) }
+            verify { anonymousUser.linkWithCredential(mockGoogleCredential) }
+            verify { mockPlugin.emitGodotSignal("link_with_google_success", any()) }
+        }
+
+        @Test
+        @DisplayName("emits link_with_google_failure when no Google account is chosen")
+        fun `emits link_failure when the account picker fails`() {
+            signInAs(Fixtures.mockAnonymousFirebaseUser())
+            googleIdTokens.result = GoogleIdTokenResult.Failure(GetCredentialCancellationException("Cancelled"))
+
+            authentication.linkAnonymousWithGoogle()
+
+            verify { mockPlugin.emitGodotSignal("link_with_google_failure", "Cancelled") }
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_failure", any()) }
+        }
+
+        @Test
+        @DisplayName("emits link_with_google_failure when the web client ID resource is missing")
+        fun `emits link_failure when google sign-in is not configured`() {
+            every { mockResources.getIdentifier(any(), any(), any()) } returns 0
+            val freshAuth = Authentication(mockPlugin, googleIdTokens)
+            freshAuth.init(mockActivity)
+            signInAs(Fixtures.mockAnonymousFirebaseUser())
+
+            freshAuth.linkAnonymousWithGoogle()
+
+            verify { mockPlugin.emitGodotSignal("link_with_google_failure", "Google Sign-In not initialized.") }
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_failure", any()) }
+            assertTrue(googleIdTokens.requestedWebClientIds.isEmpty())
+        }
+
+        @Test
+        @DisplayName("emits link_with_google_failure when Firebase refuses the link")
+        fun `emits link_failure when the link fails`() {
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            signInAs(anonymousUser)
+            every { anonymousUser.linkWithCredential(any()) } returns
+                Fixtures.failureTask(RuntimeException("Credential already in use"))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+
+            authentication.linkAnonymousWithGoogle()
+
+            verify { mockPlugin.emitGodotSignal("link_with_google_failure", "Credential already in use") }
+        }
+
+        @Test
+        @DisplayName("emits link_with_google_failure when the user stopped being anonymous while the picker was open")
+        fun `rechecks the user once an account is chosen`() {
+            signInAs(Fixtures.mockAnonymousFirebaseUser())
+            authentication.linkAnonymousWithGoogle()
+            val signedInUser = Fixtures.mockFirebaseUser()
+            signInAs(signedInUser)
+
+            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+
+            verify { mockPlugin.emitGodotSignal("link_with_google_failure", "Current user is not anonymous.") }
+            verify(exactly = 0) { signedInUser.linkWithCredential(any()) }
+        }
+
+        @Test
+        @DisplayName("does not turn the next Google sign-in into a link after a failed link")
+        fun `failed link leaves the next sign-in alone`() {
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            signInAs(anonymousUser)
+            googleIdTokens.result = GoogleIdTokenResult.Failure(GetCredentialCancellationException("Cancelled"))
+            authentication.linkAnonymousWithGoogle()
+
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(anonymousUser))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            authentication.signInWithGoogle()
+
+            verify { mockFirebaseAuth.signInWithCredential(mockGoogleCredential) }
+            verify(exactly = 0) { anonymousUser.linkWithCredential(any()) }
         }
     }
 
@@ -589,85 +704,43 @@ class AuthenticationTest {
     @DisplayName("signInWithGoogle()")
     inner class SignInWithGoogle {
         @Test
-        @DisplayName("launches the Google sign-in intent")
-        fun `launches sign-in intent`() {
-            val signInIntent = mockk<Intent>()
-            every { mockGoogleSignInClient.signInIntent } returns signInIntent
-            every { mockActivity.startActivityForResult(any(), any()) } just Runs
+        @DisplayName("signs in to Firebase with the Google account chosen in the account picker")
+        fun `signs in with the chosen google account`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(user))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
 
             authentication.signInWithGoogle()
 
-            verify { mockActivity.startActivityForResult(signInIntent, 9001) }
-        }
-    }
-
-    // =========================================================================
-    // handleActivityResult()
-    // =========================================================================
-
-    @Nested
-    @DisplayName("handleActivityResult()")
-    inner class HandleActivityResult {
-        @Test
-        @DisplayName("ignores results for unrelated request codes")
-        fun `ignores unrelated request code`() {
-            authentication.handleActivityResult(
-                requestCode = 1234,
-                resultCode = Activity.RESULT_OK,
-                intent = null,
-            )
-
-            verify(exactly = 0) { mockPlugin.emitGodotSignal(any(), any()) }
+            assertEquals(listOf("fake-web-client-id"), googleIdTokens.requestedWebClientIds)
+            verify { GoogleAuthProvider.getCredential("google-id-token", null) }
+            verify { mockFirebaseAuth.signInWithCredential(mockGoogleCredential) }
+            verify { mockPlugin.emitGodotSignal("auth_success", any()) }
         }
 
         @Test
-        @DisplayName("emits auth_failure when Google account task throws ApiException")
-        fun `emits auth_failure on ApiException`() {
-            val mockedIntent = mockk<Intent>()
+        @DisplayName("emits auth_failure when no Google account is chosen")
+        fun `emits auth_failure when the account picker fails`() {
+            googleIdTokens.result = GoogleIdTokenResult.Failure(GetCredentialCancellationException("Cancelled"))
 
-            @Suppress("UNCHECKED_CAST")
-            val failedTask = mockk<Task<GoogleSignInAccount>>()
-            every {
-                failedTask.getResult(ApiException::class.java)
-            } throws ApiException(Status(7, "Network error"))
+            authentication.signInWithGoogle()
 
-            every { GoogleSignIn.getSignedInAccountFromIntent(mockedIntent) } returns failedTask
-
-            authentication.handleActivityResult(
-                requestCode = 9001,
-                resultCode = Activity.RESULT_OK,
-                intent = mockedIntent,
-            )
-
-            verify { mockPlugin.emitGodotSignal("auth_failure", any()) }
+            verify { mockPlugin.emitGodotSignal("auth_failure", "Cancelled") }
+            verify(exactly = 0) { mockFirebaseAuth.signInWithCredential(any()) }
         }
 
         @Test
-        @DisplayName("emits link_with_google_failure when ApiException occurs during linking flow")
-        fun `emits link_failure on ApiException during linking`() {
-            // Prime the authentication into linking mode
-            signInAs(Fixtures.mockAnonymousFirebaseUser())
-            val signInIntent = mockk<Intent>()
-            every { mockGoogleSignInClient.signInIntent } returns signInIntent
-            every { mockActivity.startActivityForResult(any(), any()) } just Runs
-            authentication.linkAnonymousWithGoogle() // sets isLinkingAnonymous = true
+        @DisplayName("emits auth_failure when Firebase refuses the Google credential")
+        fun `emits auth_failure when firebase sign-in fails`() {
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns
+                Fixtures.failureTask(RuntimeException("Invalid credential"))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
 
-            val mockedIntent = mockk<Intent>()
+            authentication.signInWithGoogle()
 
-            @Suppress("UNCHECKED_CAST")
-            val failedTask = mockk<Task<GoogleSignInAccount>>()
-            every {
-                failedTask.getResult(ApiException::class.java)
-            } throws ApiException(Status(7, "Network error"))
-            every { GoogleSignIn.getSignedInAccountFromIntent(mockedIntent) } returns failedTask
-
-            authentication.handleActivityResult(
-                requestCode = 9001,
-                resultCode = Activity.RESULT_OK,
-                intent = mockedIntent,
-            )
-
-            verify { mockPlugin.emitGodotSignal("link_with_google_failure", any()) }
+            verify { mockPlugin.emitGodotSignal("auth_failure", "Invalid credential") }
         }
     }
 

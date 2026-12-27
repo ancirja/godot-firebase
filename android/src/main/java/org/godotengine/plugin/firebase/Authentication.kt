@@ -4,12 +4,7 @@
 package org.godotengine.plugin.firebase
 
 import android.app.Activity
-import android.content.Intent
 import android.util.Log
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInClient
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
@@ -20,9 +15,9 @@ import org.godotengine.plugin.firebase.model.GodotFirebaseUser
 
 class Authentication(
     private val plugin: FirebasePlugin,
+    private val googleIdTokens: GoogleIdTokenSource = CredentialManagerIdTokenSource(),
 ) {
     companion object {
-        private const val GOOGLE_SIGN_IN = 9001
         private const val TAG = "GodotFirebaseAuth"
 
         private const val SIGNAL_AUTH_SUCCESS = "auth_success"
@@ -35,10 +30,11 @@ class Authentication(
         private const val SIGNAL_USER_DELETED = "user_deleted"
     }
 
-    private lateinit var activity: android.app.Activity
+    // Set on the main thread by init(); read by calls that arrive on Godot's render thread.
+    @Volatile private var activity: Activity? = null
+
+    @Volatile private var webClientId: String? = null
     private val auth: FirebaseAuth = Firebase.auth
-    private lateinit var googleSignInClient: GoogleSignInClient
-    private var isLinkingAnonymous = false
 
     fun authSignals(): MutableSet<SignalInfo> {
         val signals: MutableSet<SignalInfo> = mutableSetOf()
@@ -62,45 +58,7 @@ class Authentication(
             return
         }
 
-        val webClientId = activity.getString(resId)
-
-        val gso =
-            GoogleSignInOptions
-                .Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                .requestIdToken(webClientId)
-                .requestEmail()
-                .build()
-
-        googleSignInClient = GoogleSignIn.getClient(activity, gso)
-    }
-
-    fun handleActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        intent: Intent?,
-    ) {
-        if (requestCode == GOOGLE_SIGN_IN) {
-            val task = GoogleSignIn.getSignedInAccountFromIntent(intent)
-            try {
-                val account = task.getResult(ApiException::class.java)!!
-                Log.d(TAG, "authWithGoogle:" + account.id)
-                if (isLinkingAnonymous) {
-                    isLinkingAnonymous = false
-                    linkWithGoogle(account.idToken!!)
-                } else {
-                    authWithGoogle(account.idToken!!)
-                }
-            } catch (e: ApiException) {
-                val wasLinking = isLinkingAnonymous
-                isLinkingAnonymous = false
-                Log.w(TAG, "Google sign in failed", e)
-                if (wasLinking) {
-                    plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, e.message ?: "Unknown error")
-                } else {
-                    plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, e.message ?: "Unknown error")
-                }
-            }
-        }
+        webClientId = activity.getString(resId)
     }
 
     fun createUser(
@@ -138,9 +96,7 @@ class Authentication(
             plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "Current user is not anonymous.")
             return
         }
-        Log.d(TAG, "Linking anonymous user (uid=${currentUser.uid}) with Google.")
-        isLinkingAnonymous = true
-        signInWithGoogle()
+        requestGoogleIdToken(SIGNAL_LINK_FAILURE) { idToken -> linkWithGoogle(idToken) }
     }
 
     fun signIn(
@@ -167,21 +123,7 @@ class Authentication(
 
     fun signInWithGoogle() {
         Log.d(TAG, "Signing in with Google.")
-        if (!::googleSignInClient.isInitialized) {
-            Log.e(TAG, "Google Sign-In not configured: googleSignInClient was never initialised.")
-            plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Google Sign-In not initialized.")
-            return
-        }
-        try {
-            val signInIntent = googleSignInClient.signInIntent
-            activity.startActivityForResult(signInIntent, GOOGLE_SIGN_IN)
-        } catch (e: IllegalArgumentException) {
-            Log.e(TAG, "Google Sign-In config error: ${e.message}")
-            plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, e.message ?: "Google Sign-In not configured.")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error starting Google Sign-In", e)
-            plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Error starting Google Sign-In: ${e.message}")
-        }
+        requestGoogleIdToken(SIGNAL_AUTH_FAILURE) { idToken -> authWithGoogle(idToken) }
     }
 
     fun signInAnonymously() {
@@ -219,15 +161,21 @@ class Authentication(
     fun signOut() {
         Log.d(TAG, "Signing out.")
         auth.signOut()
-        googleSignInClient
-            .signOut()
-            .addOnCompleteListener(activity) {
+        val activity = activity
+        if (activity == null) {
+            plugin.emitGodotSignal(SIGNAL_SIGN_OUT_SUCCESS, true)
+            return
+        }
+        // Firebase has signed out at this point. Forgetting the Google account only stops the next
+        // sign-in from reusing it silently, so a failure there is logged, not reported.
+        activity.runOnUiThread {
+            googleIdTokens.clearCredentialState(activity) { error ->
+                if (error != null) {
+                    Log.w(TAG, "Could not clear the Google credential state", error)
+                }
                 plugin.emitGodotSignal(SIGNAL_SIGN_OUT_SUCCESS, true)
-            }.addOnFailureListener { e ->
-                Log.d(TAG, "Sign out failed", e)
-                plugin.emitGodotSignal(SIGNAL_SIGN_OUT_SUCCESS, false)
-                plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Failed to sign out: ${e.message}")
             }
+        }
     }
 
     fun sendVerificationEmail() {
@@ -283,6 +231,35 @@ class Authentication(
         return GodotFirebaseUser(user)
     }
 
+    // Each request carries its own continuation, so a link that fails can never turn the next
+    // sign-in into a link.
+    private fun requestGoogleIdToken(
+        failureSignal: String,
+        onIdToken: (String) -> Unit,
+    ) {
+        val activity = activity
+        val webClientId = webClientId
+        if (activity == null || webClientId == null) {
+            Log.e(TAG, "Google Sign-In not configured: default_web_client_id or the activity is missing.")
+            plugin.emitGodotSignal(failureSignal, "Google Sign-In not initialized.")
+            return
+        }
+        activity.runOnUiThread {
+            googleIdTokens.requestIdToken(activity, webClientId) { result ->
+                when (result) {
+                    is GoogleIdTokenResult.Token -> {
+                        onIdToken(result.idToken)
+                    }
+
+                    is GoogleIdTokenResult.Failure -> {
+                        Log.w(TAG, "Google sign-in failed", result.error)
+                        plugin.emitGodotSignal(failureSignal, result.error.message ?: "Unknown error")
+                    }
+                }
+            }
+        }
+    }
+
     private fun authWithGoogle(idToken: String) {
         val credential = GoogleAuthProvider.getCredential(idToken, null)
         auth
@@ -307,10 +284,16 @@ class Authentication(
     }
 
     private fun linkWithGoogle(idToken: String) {
+        // The account picker was open for a while: check the user again.
         val currentUser = auth.currentUser
         if (currentUser == null) {
             Log.e(TAG, "No user signed in during linkWithGoogle.")
             plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "No user signed in.")
+            return
+        }
+        if (!currentUser.isAnonymous) {
+            Log.e(TAG, "The user is no longer anonymous during linkWithGoogle.")
+            plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "Current user is not anonymous.")
             return
         }
         val credential = GoogleAuthProvider.getCredential(idToken, null)

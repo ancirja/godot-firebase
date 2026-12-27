@@ -236,7 +236,7 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | `auth_failure` | `error_message: String` | Emitted when a sign-in or account creation attempt fails. |
 | `link_with_google_success` | `user: FirebaseUser` | Emitted when an anonymous account is successfully linked to a Google credential. |
 | `link_with_google_failure` | `error_message: String` | Emitted when linking an anonymous account to Google fails. |
-| `sign_out_success` | `success: bool` | Emitted after a sign-out attempt, indicating whether it succeeded. |
+| `sign_out_success` | `success: bool` | Emitted once per `sign_out()` call: `true` when the user is signed out, `false` when signing out failed (followed by `auth_failure`). |
 | `password_reset_sent` | `success: bool` | Emitted after attempting to send a password-reset email, indicating whether it was sent successfully. |
 | `email_verification_sent` | `success: bool` | Emitted after attempting to send a verification email to the current user, indicating whether it was sent successfully. |
 | `user_deleted` | `success: bool` | Emitted after attempting to delete the current user's account, indicating whether the deletion succeeded. |
@@ -285,7 +285,7 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | :--- | :---: | :--- |
 | `create_user(email: String, password: String)` | `void` | Creates a new Firebase user account with the given email and password. Emits `auth_success` or `auth_failure`. |
 | `sign_in(email: String, password: String)` | `void` | Signs in an existing user with email and password. Emits `auth_success` or `auth_failure`. |
-| `sign_in_with_google()` | `void` | Starts the Google Sign-In flow. Emits `auth_success` or `auth_failure`. |
+| `sign_in_with_google()` | `void` | Shows Google's account picker (Credential Manager on Android) and signs in with the chosen account. Emits `auth_success` or `auth_failure`. |
 | `sign_in_anonymously()` | `void` | Signs in the user anonymously. Emits `auth_success` or `auth_failure`. |
 | `link_anonymous_with_google()` | `void` | Links the currently signed-in anonymous account to a Google credential. Emits `link_with_google_success` or `link_with_google_failure`. |
 | `is_signed_in()` | `bool` | Returns `true` if a user is currently signed in, `false` otherwise. |
@@ -514,6 +514,10 @@ Main (Node)
    - Enable all necessary Firebase features (Email Auth, Google Auth, Firestore, Realtime Database, etc.) that you plan to use
    - Download `google-services.json` and place it in your project's `android/build/` directory prior to export
 		- If you use the Realtime Database, create the database first and download the file afterwards, so that it contains the database URL (`firebase_url`)
+   - For Google Sign-In, which uses Credential Manager and needs Google Play services on the device:
+		- Enable the Google provider under Authentication > Sign-in method
+		- Add the SHA-1 fingerprint of every key that signs your app (the debug keystore, your upload key and, with Play App Signing, the app signing key) in Project settings > Your apps
+		- Download `google-services.json` after these steps, so that it contains the web client ID (`default_web_client_id`). Without it, `sign_in_with_google()` and `link_anonymous_with_google()` fail with `Google Sign-In not initialized.`
 - **Troubleshooting:**
 - Logs: `adb logcat | grep 'godot'` (Linux), `adb.exe logcat | select-string "godot"` (Windows)
 - You may find the following resources helpful:
