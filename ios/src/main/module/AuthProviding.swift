@@ -10,7 +10,7 @@ import UIKit
 
 // MARK: - AuthUserProviding
 
-/// Abstracts the subset of FirebaseAuth.User that Authentication.swift reads.
+/// Abstracts the subset of FirebaseAuth.User that Authentication reads.
 ///
 /// A retroactive conformance extension on FirebaseAuth.User cannot be used here
 /// because the SDK's @objc-bridged sendEmailVerification(completion:),
@@ -69,7 +69,7 @@ public final class FirebaseUserWrapper: AuthUserProviding {
 
 // MARK: - AuthProviding
 
-/// Abstracts the subset of FirebaseAuth.Auth that Authentication.swift calls.
+/// Abstracts the subset of FirebaseAuth.Auth that Authentication calls.
 /// Production code uses FirebaseAuthWrapper (below); tests substitute MockAuth.
 public protocol AuthProviding: AnyObject {
 	/// The currently signed-in user, or nil if no user is signed in.
@@ -153,7 +153,7 @@ public final class FirebaseAuthWrapper: AuthProviding {
 // MARK: - GoogleSignInProviding
 
 /// Abstracts the Google Sign-In flow, extracting only the two token strings
-/// that Authentication.swift actually needs.  This means mock implementations
+/// that Authentication actually needs.  This means mock implementations
 /// never need to construct or subclass the sealed GIDSignInResult type.
 public protocol GoogleSignInProviding: AnyObject {
 	/// Makes Google Sign-In ready to present.  Returns nil when it is ready, or

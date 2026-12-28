@@ -9,16 +9,18 @@ import UIKit
 
 // MARK: - Authentication
 
+// The Google flows live in Authentication+Google.swift, so the state and the helpers they
+// share are internal rather than private.
 @objc public class Authentication: NSObject {
 
 	// -----------------------------------------------------------------------
 	// MARK: Constants
 	// -----------------------------------------------------------------------
 
-	private static let tag = "GodotFirebaseAuth"
+	static let tag = "GodotFirebaseAuth"
 
 	/// An auth_error's operation: the name GDScript calls the method by.
-	private enum Operation {
+	enum Operation {
 		static let createUser = "create_user"
 		static let signIn = "sign_in"
 		static let signInWithGoogle = "sign_in_with_google"
@@ -31,7 +33,7 @@ import UIKit
 	}
 
 	/// The signal a failed sign-in or link reports on after auth_error.
-	private enum FailureSignal {
+	enum FailureSignal {
 		case auth
 		case link
 	}
@@ -40,15 +42,15 @@ import UIKit
 	// MARK: State
 	// -----------------------------------------------------------------------
 
-	private let emitter: any SignalEmitting
+	let emitter: any SignalEmitting
 
 	/// Injected auth provider — FirebaseAuthWrapper in production,
 	/// MockAuth in unit tests.
-	private let auth: AuthProviding
+	let auth: AuthProviding
 
 	/// Injected Google Sign-In provider — GIDSignInWrapper in production,
 	/// MockGoogleSignIn in unit tests.
-	private let googleSignIn: GoogleSignInProviding
+	let googleSignIn: GoogleSignInProviding
 
 	/// Retained so it is available when the Google Sign-In completion fires.
 	/// Strong — not weak — because in unit tests the view controller is owned
@@ -56,7 +58,7 @@ import UIKit
 	/// causing every Google sign-in path to hit the 'not initialized' guard.
 	/// In production the view controller is independently owned by the window
 	/// hierarchy, so there is no retain cycle in either context.
-	private var viewController: UIViewController?
+	var viewController: UIViewController?
 
 	// -----------------------------------------------------------------------
 	// MARK: Initialisers
@@ -87,7 +89,7 @@ import UIKit
 	}
 
 	// -----------------------------------------------------------------------
-	// MARK: Public API — mirrors every fun in Authentication.kt
+	// MARK: Public API — mirrors Authentication.kt; the Google flows are in Authentication+Google.swift
 	// -----------------------------------------------------------------------
 
 	// MARK: createUser
@@ -176,43 +178,6 @@ import UIKit
 			let uid = self.auth.currentUser?.uid ?? "unknown"
 			NSLog("[\(Self.tag)] Signed in anonymously as \(uid)")
 			self.emitter.emitAuthSuccess(godotUser)
-		}
-	}
-
-	// MARK: signInWithGoogle
-
-	@objc public func signInWithGoogle() {
-		requestGoogleTokens(Operation.signInWithGoogle, .auth) { [weak self] idToken, accessToken in
-			self?.authWithGoogle(idToken: idToken, accessToken: accessToken)
-		}
-	}
-
-	// MARK: linkAnonymousWithGoogle
-
-	@objc public func linkAnonymousWithGoogle() {
-		guard let currentUser = auth.currentUser else {
-			NSLog("[\(Self.tag)] No user signed in.")
-			fail(
-				Operation.linkAnonymousWithGoogle,
-				.link,
-				code: AuthErrorCodes.noUser,
-				message: "No user signed in."
-			)
-			return
-		}
-		guard currentUser.isAnonymous else {
-			NSLog("[\(Self.tag)] Current user is not anonymous (uid=\(currentUser.uid)). Cannot link.")
-			fail(
-				Operation.linkAnonymousWithGoogle,
-				.link,
-				code: AuthErrorCodes.notAnonymous,
-				message: "Current user is not anonymous."
-			)
-			return
-		}
-		NSLog("[\(Self.tag)] Linking anonymous user (uid=\(currentUser.uid)) with Google.")
-		requestGoogleTokens(Operation.linkAnonymousWithGoogle, .link) { [weak self] idToken, accessToken in
-			self?.linkWithGoogle(idToken: idToken, accessToken: accessToken)
 		}
 	}
 
@@ -325,7 +290,7 @@ extension Authentication {
 	}
 
 	// Reports the failure on auth_error, then on the call's failure signal with the same message.
-	private func fail(_ operation: String, _ signal: FailureSignal, code: String, message: String) {
+	func fail(_ operation: String, _ signal: FailureSignal, code: String, message: String) {
 		reportError(operation, code: code, message: message)
 		switch signal {
 		case .auth:
@@ -335,127 +300,7 @@ extension Authentication {
 		}
 	}
 
-	private func fail(_ operation: String, _ signal: FailureSignal, _ error: Error) {
+	func fail(_ operation: String, _ signal: FailureSignal, _ error: Error) {
 		fail(operation, signal, code: AuthErrorCodes.of(error), message: error.localizedDescription)
-	}
-
-	private func authWithGoogle(idToken: String, accessToken: String) {
-		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
-		auth.signIn(with: credential) { [weak self] result, error in
-			guard let self else { return }
-			if let error {
-				NSLog("[\(Self.tag)] signInWithCredential:failure: \(error.localizedDescription)")
-				self.fail(Operation.signInWithGoogle, .auth, error)
-				return
-			}
-			guard let godotUser = self.getCurrentUser() else {
-				NSLog("[\(Self.tag)] Authentication with Google succeeded but user is nil.")
-				self.fail(
-					Operation.signInWithGoogle,
-					.auth,
-					code: AuthErrorCodes.unknown,
-					message: "Authentication with Google succeeded but user is null."
-				)
-				return
-			}
-			let uid = result?.user.uid ?? "unknown"
-			NSLog("[\(Self.tag)] signInWithCredential:success -> \(uid)")
-			self.emitter.emitAuthSuccess(godotUser)
-		}
-	}
-
-	private func linkWithGoogle(idToken: String, accessToken: String) {
-		// Google's sheet was open for a while: check the user again.
-		guard let currentUser = auth.currentUser else {
-			NSLog("[\(Self.tag)] No user signed in during linkWithGoogle.")
-			fail(
-				Operation.linkAnonymousWithGoogle,
-				.link,
-				code: AuthErrorCodes.noUser,
-				message: "No user signed in."
-			)
-			return
-		}
-		guard currentUser.isAnonymous else {
-			NSLog("[\(Self.tag)] The user is no longer anonymous during linkWithGoogle.")
-			fail(
-				Operation.linkAnonymousWithGoogle,
-				.link,
-				code: AuthErrorCodes.notAnonymous,
-				message: "Current user is not anonymous."
-			)
-			return
-		}
-		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
-		currentUser.link(with: credential) { [weak self] result, error in
-			guard let self else { return }
-			if let error {
-				NSLog("[\(Self.tag)] linkWithCredential:failure: \(error.localizedDescription)")
-				self.fail(Operation.linkAnonymousWithGoogle, .link, error)
-				return
-			}
-			guard let godotUser = self.getCurrentUser() else {
-				NSLog("[\(Self.tag)] linkWithCredential succeeded but user is nil.")
-				self.fail(
-					Operation.linkAnonymousWithGoogle,
-					.link,
-					code: AuthErrorCodes.unknown,
-					message: "Link succeeded but user is null."
-				)
-				return
-			}
-			let uid = result?.user.uid ?? "unknown"
-			NSLog("[\(Self.tag)] linkWithCredential:success -> \(uid)")
-			self.emitter.emitLinkSuccess(godotUser)
-		}
-	}
-
-	// Each request carries its own operation, failure signal and continuation,
-	// so a link whose sheet is still open can never turn into a sign-in, or the
-	// other way round.
-	private func requestGoogleTokens(
-		_ operation: String,
-		_ signal: FailureSignal,
-		onTokens: @escaping (_ idToken: String, _ accessToken: String) -> Void
-	) {
-		guard let viewController else {
-			NSLog("[\(Self.tag)] ViewController not set.")
-			fail(
-				operation,
-				signal,
-				code: AuthErrorCodes.notConfigured,
-				message: "Google Sign-In not initialized."
-			)
-			return
-		}
-		if let problem = googleSignIn.prepareSignIn() {
-			NSLog("[\(Self.tag)] Google Sign-In not configured. \(problem)")
-			fail(
-				operation,
-				signal,
-				code: AuthErrorCodes.notConfigured,
-				message: "Google Sign-In not initialized."
-			)
-			return
-		}
-		googleSignIn.signIn(withPresenting: viewController) { [weak self] idToken, accessToken, error in
-			guard let self else { return }
-			if let error {
-				NSLog("[\(Self.tag)] Google sign-in failed: \(error.localizedDescription)")
-				self.fail(operation, signal, error)
-				return
-			}
-			guard let idToken else {
-				NSLog("[\(Self.tag)] Google sign-in: missing ID token.")
-				self.fail(
-					operation,
-					signal,
-					code: AuthErrorCodes.unknown,
-					message: "Google Sign-In: missing ID token."
-				)
-				return
-			}
-			onTokens(idToken, accessToken)
-		}
 	}
 }
