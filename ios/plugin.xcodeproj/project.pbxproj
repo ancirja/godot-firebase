@@ -41,6 +41,9 @@
 		07GSIS0012FA000000000002 /* GoogleSignInSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07GSIS0012FA000000000001 /* GoogleSignInSetupTests.swift */; };
 		07AERT0012FA000000000002 /* AuthErrorCodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07AERT0012FA000000000001 /* AuthErrorCodesTests.swift */; };
 		07AETS0012FA000000000002 /* AuthErrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07AETS0012FA000000000001 /* AuthErrorTests.swift */; };
+		07REAU0012FA000000000002 /* ReauthenticationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07REAU0012FA000000000001 /* ReauthenticationTests.swift */; };
+		07PCRD0012FA000000000002 /* PendingCredentialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07PCRD0012FA000000000001 /* PendingCredentialTests.swift */; };
+		07PAVL0012FA000000000002 /* ProviderAvailabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07PAVL0012FA000000000001 /* ProviderAvailabilityTests.swift */; };
 		07DD23B22F9E495C00AAA676 /* AuthProviding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07DD23B12F9E495C00AAA676 /* AuthProviding.swift */; };
 		07E3DF902FA54AD2008A26D2 /* FirestoreFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E3DF8F2FA54AD2008A26D2 /* FirestoreFixtures.swift */; };
 		07E3DF922FA54AF0008A26D2 /* FirestoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E3DF912FA54AF0008A26D2 /* FirestoreTests.swift */; };
@@ -133,6 +136,9 @@
 		07GSIS0012FA000000000001 /* GoogleSignInSetupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleSignInSetupTests.swift; sourceTree = "<group>"; };
 		07AERT0012FA000000000001 /* AuthErrorCodesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthErrorCodesTests.swift; sourceTree = "<group>"; };
 		07AETS0012FA000000000001 /* AuthErrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthErrorTests.swift; sourceTree = "<group>"; };
+		07REAU0012FA000000000001 /* ReauthenticationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReauthenticationTests.swift; sourceTree = "<group>"; };
+		07PCRD0012FA000000000001 /* PendingCredentialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingCredentialTests.swift; sourceTree = "<group>"; };
+		07PAVL0012FA000000000001 /* ProviderAvailabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderAvailabilityTests.swift; sourceTree = "<group>"; };
 		07DD23B02F9E495C00AAA676 /* SignalEmitting.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SignalEmitting.h; sourceTree = "<group>"; };
 		07DD23B12F9E495C00AAA676 /* AuthProviding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthProviding.swift; sourceTree = "<group>"; };
 		07E3DF8F2FA54AD2008A26D2 /* FirestoreFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirestoreFixtures.swift; sourceTree = "<group>"; };
@@ -204,6 +210,9 @@
 				07DD23AC2F9E494100AAA676 /* AuthenticationTests.swift */,
 				07AERT0012FA000000000001 /* AuthErrorCodesTests.swift */,
 				07AETS0012FA000000000001 /* AuthErrorTests.swift */,
+				07REAU0012FA000000000001 /* ReauthenticationTests.swift */,
+				07PCRD0012FA000000000001 /* PendingCredentialTests.swift */,
+				07PAVL0012FA000000000001 /* ProviderAvailabilityTests.swift */,
 				07DD23AD2F9E494100AAA676 /* GodotFirebaseUserTests.swift */,
 				07GSIS0012FA000000000001 /* GoogleSignInSetupTests.swift */,
 				0DB000000000000000000013 /* RealtimeDatabaseTests.swift */,
@@ -452,6 +461,9 @@
 				07GSIS0012FA000000000002 /* GoogleSignInSetupTests.swift in Sources */,
 				07AERT0012FA000000000002 /* AuthErrorCodesTests.swift in Sources */,
 				07AETS0012FA000000000002 /* AuthErrorTests.swift in Sources */,
+				07REAU0012FA000000000002 /* ReauthenticationTests.swift in Sources */,
+				07PCRD0012FA000000000002 /* PendingCredentialTests.swift in Sources */,
+				07PAVL0012FA000000000002 /* ProviderAvailabilityTests.swift in Sources */,
 				0DB000000000000000000005 /* RealtimeDatabaseSnapshot.mm in Sources */,
 				0DB000000000000000000009 /* RealtimeDatabaseError.mm in Sources */,
 				0DB00000000000000000000E /* RealtimeDatabase.swift in Sources */,

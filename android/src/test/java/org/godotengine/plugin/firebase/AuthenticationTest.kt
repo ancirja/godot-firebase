@@ -10,8 +10,10 @@ import androidx.credentials.exceptions.NoCredentialException
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import io.mockk.clearAllMocks
@@ -25,6 +27,7 @@ import io.mockk.verifyOrder
 import org.godotengine.godot.Dictionary
 import org.godotengine.godot.Godot
 import org.godotengine.plugin.firebase.fixtures.Fixtures
+import org.godotengine.plugin.firebase.model.GodotFirebaseUser
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -774,6 +777,294 @@ class AuthenticationTest {
     }
 
     // =========================================================================
+    // reauthenticateWithGoogle()
+    // =========================================================================
+
+    @Nested
+    @DisplayName("reauthenticateWithGoogle()")
+    inner class ReauthenticateWithGoogle {
+        @Test
+        @DisplayName("re-authenticates the signed-in user with the Google account chosen in the account picker")
+        fun `reauthenticates with the chosen google account`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            every { user.reauthenticate(any()) } returns Fixtures.successTask<Void?>(null)
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+
+            authentication.reauthenticateWithGoogle()
+
+            val userData = GodotFirebaseUser(user).getRawData()
+            assertEquals(listOf("fake-web-client-id"), googleIdTokens.requestedWebClientIds)
+            verify { GoogleAuthProvider.getCredential("google-id-token", null) }
+            verify { user.reauthenticate(mockGoogleCredential) }
+            verify { mockPlugin.emitGodotSignal("reauthenticate_success", userData) }
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_success", any()) }
+        }
+
+        @Test
+        @DisplayName("reports a re-authentication without a signed-in user as no_user, without the account picker")
+        fun `reports no_user without a user`() {
+            signOutState()
+
+            authentication.reauthenticateWithGoogle()
+
+            verifyReported(
+                authError("reauthenticate_with_google", "no_user", "No user signed in."),
+                "reauthenticate_failure",
+                "No user signed in.",
+            )
+            assertTrue(googleIdTokens.requestedWebClientIds.isEmpty())
+        }
+
+        @Test
+        @DisplayName("reports a closed account picker as cancelled on reauthenticate_failure")
+        fun `reports a cancelled reauthentication`() {
+            signInAs(Fixtures.mockFirebaseUser())
+            googleIdTokens.result = GoogleIdTokenResult.Failure(GetCredentialCancellationException("Cancelled"))
+
+            authentication.reauthenticateWithGoogle()
+
+            verifyReported(
+                authError("reauthenticate_with_google", "cancelled", "Cancelled"),
+                "reauthenticate_failure",
+                "Cancelled",
+            )
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_failure", any()) }
+        }
+
+        @Test
+        @DisplayName("reports a Google account other than the user's as user_mismatch")
+        fun `reports the google account of another user`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            every { user.reauthenticate(any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_USER_MISMATCH", "Mismatch"))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+
+            authentication.reauthenticateWithGoogle()
+
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", "Mismatch"),
+                "reauthenticate_failure",
+                "Mismatch",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a user who signed out while the picker was open as no_user")
+        fun `rechecks the user once an account is chosen`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            authentication.reauthenticateWithGoogle()
+            signOutState()
+
+            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+
+            verifyReported(
+                authError("reauthenticate_with_google", "no_user", "No user signed in."),
+                "reauthenticate_failure",
+                "No user signed in.",
+            )
+            verify(exactly = 0) { user.reauthenticate(any()) }
+        }
+    }
+
+    // =========================================================================
+    // signInWithPendingCredential() and the credential a refused link keeps
+    // =========================================================================
+
+    @Nested
+    @DisplayName("signInWithPendingCredential()")
+    inner class SignInWithPendingCredential {
+        private lateinit var anonymousUser: FirebaseUser
+        private lateinit var updatedCredential: AuthCredential
+
+        @BeforeEach
+        fun setUpAnonymousUser() {
+            anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            updatedCredential = mockk()
+            signInAs(anonymousUser)
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+        }
+
+        /** Firebase's answer for a Google account that belongs to another user, without an updated credential. */
+        private fun inUse(): FirebaseAuthUserCollisionException =
+            FirebaseAuthUserCollisionException("ERROR_CREDENTIAL_ALREADY_IN_USE", "In use")
+
+        /** The same answer carrying the credential Firebase returns to sign in to that account. */
+        private fun inUse(updated: AuthCredential): FirebaseAuthUserCollisionException =
+            mockk {
+                every { errorCode } returns "ERROR_CREDENTIAL_ALREADY_IN_USE"
+                every { message } returns "In use"
+                every { updatedCredential } returns updated
+            }
+
+        /** Links the anonymous user to the picker's Google account; Firebase refuses with [error]. */
+        private fun refuseLink(error: Exception) {
+            every { anonymousUser.linkWithCredential(any()) } returns Fixtures.failureTask(error)
+            authentication.linkAnonymousWithGoogle()
+        }
+
+        @Test
+        @DisplayName("signs in once with the credential Firebase returned for a Google account in use")
+        fun `signs in once with the updated credential`() {
+            refuseLink(inUse(updatedCredential))
+            assertTrue(authentication.hasPendingCredential())
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(anonymousUser))
+
+            authentication.signInWithPendingCredential()
+
+            verify { mockFirebaseAuth.signInWithCredential(updatedCredential) }
+            verify { mockPlugin.emitGodotSignal("auth_success", any()) }
+            assertFalse(authentication.hasPendingCredential())
+        }
+
+        @Test
+        @DisplayName("keeps the link's own credential when Firebase returns no other")
+        fun `keeps the link's credential without an updated one`() {
+            refuseLink(inUse())
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(anonymousUser))
+
+            authentication.signInWithPendingCredential()
+
+            verify { mockFirebaseAuth.signInWithCredential(mockGoogleCredential) }
+        }
+
+        @Test
+        @DisplayName("keeps no credential when a link fails for another reason")
+        fun `keeps nothing after another failure`() {
+            refuseLink(FirebaseNetworkException("Network error"))
+
+            assertFalse(authentication.hasPendingCredential())
+        }
+
+        @Test
+        @DisplayName("keeps the credential before it reports the refused link")
+        fun `keeps the credential before reporting`() {
+            var keptWhenReported = false
+            every { mockPlugin.emitGodotSignal("auth_error", any()) } answers {
+                keptWhenReported = authentication.hasPendingCredential()
+            }
+
+            refuseLink(inUse(updatedCredential))
+
+            assertTrue(keptWhenReported)
+        }
+
+        @Test
+        @DisplayName("reports a sign-in without a kept credential as no_pending_credential")
+        fun `reports no_pending_credential`() {
+            authentication.signInWithPendingCredential()
+
+            verifyReported(
+                authError("sign_in_with_pending_credential", "no_pending_credential", "No pending credential."),
+                "auth_failure",
+                "No pending credential.",
+            )
+            verify(exactly = 0) { mockFirebaseAuth.signInWithCredential(any()) }
+        }
+
+        @Test
+        @DisplayName("reports a kept credential that Firebase refuses with its code")
+        fun `reports a refused pending credential`() {
+            refuseLink(inUse(updatedCredential))
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_USER_DISABLED", "Disabled"))
+
+            authentication.signInWithPendingCredential()
+
+            verifyOrder {
+                mockPlugin.emitGodotSignal(
+                    "auth_error",
+                    authError("sign_in_with_pending_credential", "user_disabled", "Disabled"),
+                )
+                mockPlugin.emitGodotSignal("auth_failure", "Disabled")
+            }
+        }
+
+        @Test
+        @DisplayName("drops the credential on sign-out")
+        fun `drops the credential on sign-out`() {
+            refuseLink(inUse(updatedCredential))
+
+            authentication.signOut()
+
+            assertFalse(authentication.hasPendingCredential())
+        }
+
+        @Test
+        @DisplayName("drops the credential when a Google sign-in, link or re-authentication starts")
+        fun `drops the credential when a google flow starts`() {
+            val starts =
+                mapOf<String, () -> Unit>(
+                    "sign_in_with_google" to authentication::signInWithGoogle,
+                    "link_anonymous_with_google" to authentication::linkAnonymousWithGoogle,
+                    "reauthenticate_with_google" to authentication::reauthenticateWithGoogle,
+                )
+            starts.forEach { (operation, start) ->
+                googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+                refuseLink(inUse(updatedCredential))
+                assertTrue(authentication.hasPendingCredential()) { "kept before $operation" }
+                googleIdTokens.result = null
+
+                start()
+
+                assertFalse(authentication.hasPendingCredential()) { "kept after $operation started" }
+            }
+        }
+
+        @Test
+        @DisplayName("keeps nothing from a refusal that arrives after a sign-out")
+        fun `ignores a refusal answered after a sign-out`() {
+            val refused = Fixtures.failureTask<AuthResult>(inUse(updatedCredential))
+            every { anonymousUser.linkWithCredential(any()) } answers {
+                authentication.signOut()
+                refused
+            }
+
+            authentication.linkAnonymousWithGoogle()
+
+            assertFalse(authentication.hasPendingCredential())
+        }
+    }
+
+    // =========================================================================
+    // isProviderAvailable()
+    // =========================================================================
+
+    @Nested
+    @DisplayName("isProviderAvailable()")
+    inner class IsProviderAvailable {
+        @Test
+        @DisplayName("answers true for Google once the web client ID is known")
+        fun `google is available when configured`() {
+            assertTrue(authentication.isProviderAvailable("google.com"))
+        }
+
+        @Test
+        @DisplayName("answers false for Google when the web client ID resource is missing")
+        fun `google is unavailable without the web client id`() {
+            every { mockResources.getIdentifier(any(), any(), any()) } returns 0
+            val freshAuth = Authentication(mockPlugin, googleIdTokens)
+            freshAuth.init(mockActivity)
+
+            assertFalse(freshAuth.isProviderAvailable("google.com"))
+        }
+
+        @Test
+        @DisplayName("answers true for email and anonymous sign-in, false for providers the plugin lacks")
+        fun `answers by provider id`() {
+            assertTrue(authentication.isProviderAvailable("password"))
+            assertTrue(authentication.isProviderAvailable("anonymous"))
+            assertFalse(authentication.isProviderAvailable("apple.com"))
+            assertFalse(authentication.isProviderAvailable("phone"))
+            assertFalse(authentication.isProviderAvailable(""))
+        }
+    }
+
+    // =========================================================================
     // auth_error
     // =========================================================================
 
@@ -1056,9 +1347,9 @@ class AuthenticationTest {
     @DisplayName("authSignals()")
     inner class AuthSignals {
         @Test
-        @DisplayName("returns nine signals")
-        fun `returns 9 signals`() {
-            assertTrue(authentication.authSignals().size == 9)
+        @DisplayName("returns eleven signals")
+        fun `returns 11 signals`() {
+            assertTrue(authentication.authSignals().size == 11)
         }
 
         @Test
@@ -1076,6 +1367,8 @@ class AuthenticationTest {
                     "email_verification_sent",
                     "user_deleted",
                     "auth_error",
+                    "reauthenticate_success",
+                    "reauthenticate_failure",
                 )
             assertTrue(names.containsAll(expected)) {
                 "Missing signals: ${expected - names}"

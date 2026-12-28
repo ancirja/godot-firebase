@@ -13,14 +13,17 @@ extension Authentication {
 	// MARK: signInWithGoogle
 
 	@objc public func signInWithGoogle() {
+		pendingCredential.drop()
 		requestGoogleTokens(Operation.signInWithGoogle, .auth) { [weak self] idToken, accessToken in
-			self?.authWithGoogle(idToken: idToken, accessToken: accessToken)
+			let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
+			self?.signInWithCredential(Operation.signInWithGoogle, credential)
 		}
 	}
 
 	// MARK: linkAnonymousWithGoogle
 
 	@objc public func linkAnonymousWithGoogle() {
+		let generation = pendingCredential.drop()
 		guard let currentUser = auth.currentUser else {
 			NSLog("[\(Self.tag)] No user signed in.")
 			fail(
@@ -43,8 +46,51 @@ extension Authentication {
 		}
 		NSLog("[\(Self.tag)] Linking anonymous user (uid=\(currentUser.uid)) with Google.")
 		requestGoogleTokens(Operation.linkAnonymousWithGoogle, .link) { [weak self] idToken, accessToken in
-			self?.linkWithGoogle(idToken: idToken, accessToken: accessToken)
+			self?.linkWithGoogle(idToken: idToken, accessToken: accessToken, generation: generation)
 		}
+	}
+
+	// MARK: reauthenticateWithGoogle
+
+	@objc public func reauthenticateWithGoogle() {
+		pendingCredential.drop()
+		guard auth.currentUser != nil else {
+			NSLog("[\(Self.tag)] No user signed in.")
+			fail(
+				Operation.reauthenticateWithGoogle,
+				.reauthenticate,
+				code: AuthErrorCodes.noUser,
+				message: "No user signed in."
+			)
+			return
+		}
+		NSLog("[\(Self.tag)] Re-authenticating with Google.")
+		requestGoogleTokens(Operation.reauthenticateWithGoogle, .reauthenticate) { [weak self] idToken, accessToken in
+			self?.reauthenticate(idToken: idToken, accessToken: accessToken)
+		}
+	}
+
+	// MARK: hasPendingCredential
+
+	@objc public func hasPendingCredential() -> Bool {
+		return pendingCredential.isKept
+	}
+
+	// MARK: signInWithPendingCredential
+
+	@objc public func signInWithPendingCredential() {
+		guard let credential = pendingCredential.take() else {
+			NSLog("[\(Self.tag)] No pending credential.")
+			fail(
+				Operation.signInWithPendingCredential,
+				.auth,
+				code: AuthErrorCodes.noPendingCredential,
+				message: "No pending credential."
+			)
+			return
+		}
+		NSLog("[\(Self.tag)] Signing in with the pending credential.")
+		signInWithCredential(Operation.signInWithPendingCredential, credential)
 	}
 }
 
@@ -52,19 +98,19 @@ extension Authentication {
 
 extension Authentication {
 
-	private func authWithGoogle(idToken: String, accessToken: String) {
-		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
+	// The credential comes from Google: the sheet's, or the one a refused link kept.
+	private func signInWithCredential(_ operation: String, _ credential: AuthCredential) {
 		auth.signIn(with: credential) { [weak self] result, error in
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] signInWithCredential:failure: \(error.localizedDescription)")
-				self.fail(Operation.signInWithGoogle, .auth, error)
+				self.fail(operation, .auth, error)
 				return
 			}
 			guard let godotUser = self.getCurrentUser() else {
 				NSLog("[\(Self.tag)] Authentication with Google succeeded but user is nil.")
 				self.fail(
-					Operation.signInWithGoogle,
+					operation,
 					.auth,
 					code: AuthErrorCodes.unknown,
 					message: "Authentication with Google succeeded but user is null."
@@ -77,7 +123,43 @@ extension Authentication {
 		}
 	}
 
-	private func linkWithGoogle(idToken: String, accessToken: String) {
+	private func reauthenticate(idToken: String, accessToken: String) {
+		// Google's sheet was open for a while: check the user again.
+		guard let currentUser = auth.currentUser else {
+			NSLog("[\(Self.tag)] No user signed in during reauthenticate.")
+			fail(
+				Operation.reauthenticateWithGoogle,
+				.reauthenticate,
+				code: AuthErrorCodes.noUser,
+				message: "No user signed in."
+			)
+			return
+		}
+		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
+		currentUser.reauthenticate(with: credential) { [weak self] _, error in
+			guard let self else { return }
+			if let error {
+				// A Google account other than the user's own fails here as user_mismatch.
+				NSLog("[\(Self.tag)] reauthenticate:failure: \(error.localizedDescription)")
+				self.fail(Operation.reauthenticateWithGoogle, .reauthenticate, error)
+				return
+			}
+			guard let godotUser = self.getCurrentUser() else {
+				NSLog("[\(Self.tag)] Re-authentication succeeded but user is nil.")
+				self.fail(
+					Operation.reauthenticateWithGoogle,
+					.reauthenticate,
+					code: AuthErrorCodes.unknown,
+					message: "Re-authentication succeeded but user is null."
+				)
+				return
+			}
+			NSLog("[\(Self.tag)] reauthenticate:success")
+			self.emitter.emitReauthenticateSuccess(godotUser)
+		}
+	}
+
+	private func linkWithGoogle(idToken: String, accessToken: String, generation: Int) {
 		// Google's sheet was open for a while: check the user again.
 		guard let currentUser = auth.currentUser else {
 			NSLog("[\(Self.tag)] No user signed in during linkWithGoogle.")
@@ -104,6 +186,11 @@ extension Authentication {
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] linkWithCredential:failure: \(error.localizedDescription)")
+				// Kept before the failure goes out, so a game that hears it can already ask for it.
+				if AuthErrorCodes.of(error) == AuthErrorCodes.credentialAlreadyInUse {
+					let updated = (error as NSError).userInfo[AuthErrors.userInfoUpdatedCredentialKey]
+					self.pendingCredential.keep(updated as? AuthCredential ?? credential, generation: generation)
+				}
 				self.fail(Operation.linkAnonymousWithGoogle, .link, error)
 				return
 			}
@@ -169,6 +256,44 @@ extension Authentication {
 				return
 			}
 			onTokens(idToken, accessToken)
+		}
+	}
+}
+
+// MARK: - Pending credential
+
+extension Authentication {
+
+	/// The Google credential of a link that failed with credential_already_in_use, which
+	/// sign_in_with_pending_credential signs in with. Each sign-out and each new Google flow drops it
+	/// and starts a new generation, so a link answered late can't bring back what they dropped.
+	/// The Godot calls and the Firebase and Google Sign-In answers all come on the main thread, so
+	/// it needs no lock.
+	struct PendingCredential {
+		private var credential: AuthCredential?
+		private var generation = 0
+
+		var isKept: Bool {
+			return credential != nil
+		}
+
+		@discardableResult
+		mutating func drop() -> Int {
+			credential = nil
+			generation += 1
+			return generation
+		}
+
+		mutating func keep(_ credential: AuthCredential, generation: Int) {
+			if generation == self.generation {
+				self.credential = credential
+			}
+		}
+
+		mutating func take() -> AuthCredential? {
+			let taken = credential
+			credential = nil
+			return taken
 		}
 	}
 }

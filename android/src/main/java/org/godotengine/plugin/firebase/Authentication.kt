@@ -6,7 +6,10 @@ package org.godotengine.plugin.firebase
 import android.app.Activity
 import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import org.godotengine.godot.Dictionary
@@ -30,6 +33,8 @@ class Authentication(
         private const val SIGNAL_EMAIL_VERIFICATION_SENT = "email_verification_sent"
         private const val SIGNAL_USER_DELETED = "user_deleted"
         private const val SIGNAL_AUTH_ERROR = "auth_error"
+        private const val SIGNAL_REAUTHENTICATE_SUCCESS = "reauthenticate_success"
+        private const val SIGNAL_REAUTHENTICATE_FAILURE = "reauthenticate_failure"
 
         // An auth_error's operation: the name GDScript calls the method by
         private const val OPERATION_CREATE_USER = "create_user"
@@ -37,9 +42,14 @@ class Authentication(
         private const val OPERATION_SIGN_IN_WITH_GOOGLE = "sign_in_with_google"
         private const val OPERATION_SIGN_IN_ANONYMOUSLY = "sign_in_anonymously"
         private const val OPERATION_LINK_ANONYMOUS_WITH_GOOGLE = "link_anonymous_with_google"
+        private const val OPERATION_REAUTHENTICATE_WITH_GOOGLE = "reauthenticate_with_google"
+        private const val OPERATION_SIGN_IN_WITH_PENDING_CREDENTIAL = "sign_in_with_pending_credential"
         private const val OPERATION_SEND_VERIFICATION_EMAIL = "send_verification_email"
         private const val OPERATION_SEND_PASSWORD_RESET_EMAIL = "send_password_reset_email"
         private const val OPERATION_DELETE_CURRENT_USER = "delete_current_user"
+
+        // Firebase names no provider for anonymous sign-in; is_provider_available takes this one.
+        private const val PROVIDER_ANONYMOUS = "anonymous"
     }
 
     // Set on the main thread by init(); read by calls that arrive on Godot's render thread.
@@ -47,6 +57,7 @@ class Authentication(
 
     @Volatile private var webClientId: String? = null
     private val auth: FirebaseAuth = Firebase.auth
+    private val pendingCredential = PendingCredential()
 
     fun authSignals(): MutableSet<SignalInfo> {
         val signals: MutableSet<SignalInfo> = mutableSetOf()
@@ -59,6 +70,8 @@ class Authentication(
         signals.add(SignalInfo(SIGNAL_EMAIL_VERIFICATION_SENT, Boolean::class.javaObjectType))
         signals.add(SignalInfo(SIGNAL_USER_DELETED, Boolean::class.javaObjectType))
         signals.add(SignalInfo(SIGNAL_AUTH_ERROR, Dictionary::class.java))
+        signals.add(SignalInfo(SIGNAL_REAUTHENTICATE_SUCCESS, Dictionary::class.java))
+        signals.add(SignalInfo(SIGNAL_REAUTHENTICATE_FAILURE, String::class.java))
         return signals
     }
 
@@ -103,6 +116,7 @@ class Authentication(
 
     fun linkAnonymousWithGoogle() {
         Log.d(TAG, "Linking anonymous user with Google.")
+        val generation = pendingCredential.drop()
         val currentUser = auth.currentUser
         if (currentUser == null) {
             Log.e(TAG, "No user signed in.")
@@ -125,9 +139,54 @@ class Authentication(
             return
         }
         requestGoogleIdToken(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) { idToken ->
-            linkWithGoogle(idToken)
+            linkWithGoogle(idToken, generation)
         }
     }
+
+    fun reauthenticateWithGoogle() {
+        Log.d(TAG, "Re-authenticating with Google.")
+        pendingCredential.drop()
+        if (auth.currentUser == null) {
+            Log.e(TAG, "No user signed in.")
+            fail(
+                OPERATION_REAUTHENTICATE_WITH_GOOGLE,
+                SIGNAL_REAUTHENTICATE_FAILURE,
+                AuthErrorCodes.NO_USER,
+                "No user signed in.",
+            )
+            return
+        }
+        requestGoogleIdToken(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) { idToken ->
+            reauthenticate(idToken)
+        }
+    }
+
+    fun hasPendingCredential(): Boolean = pendingCredential.isKept()
+
+    fun signInWithPendingCredential() {
+        Log.d(TAG, "Signing in with the pending credential.")
+        val credential = pendingCredential.take()
+        if (credential == null) {
+            Log.e(TAG, "No pending credential.")
+            fail(
+                OPERATION_SIGN_IN_WITH_PENDING_CREDENTIAL,
+                SIGNAL_AUTH_FAILURE,
+                AuthErrorCodes.NO_PENDING_CREDENTIAL,
+                "No pending credential.",
+            )
+            return
+        }
+        signInWithCredential(OPERATION_SIGN_IN_WITH_PENDING_CREDENTIAL, credential)
+    }
+
+    // Whether this app can sign in with the provider. Email and anonymous sign-in need no setup in
+    // the app; a provider turned off in the Firebase console still fails with operation_not_allowed.
+    fun isProviderAvailable(providerId: String): Boolean =
+        when (providerId) {
+            GoogleAuthProvider.PROVIDER_ID -> activity != null && webClientId != null
+            EmailAuthProvider.PROVIDER_ID, PROVIDER_ANONYMOUS -> true
+            else -> false
+        }
 
     fun signIn(
         email: String,
@@ -158,7 +217,10 @@ class Authentication(
 
     fun signInWithGoogle() {
         Log.d(TAG, "Signing in with Google.")
-        requestGoogleIdToken(OPERATION_SIGN_IN_WITH_GOOGLE, SIGNAL_AUTH_FAILURE) { idToken -> authWithGoogle(idToken) }
+        pendingCredential.drop()
+        requestGoogleIdToken(OPERATION_SIGN_IN_WITH_GOOGLE, SIGNAL_AUTH_FAILURE) { idToken ->
+            signInWithCredential(OPERATION_SIGN_IN_WITH_GOOGLE, GoogleAuthProvider.getCredential(idToken, null))
+        }
     }
 
     fun signInAnonymously() {
@@ -205,6 +267,7 @@ class Authentication(
 
     fun signOut() {
         Log.d(TAG, "Signing out.")
+        pendingCredential.drop()
         auth.signOut()
         val activity = activity
         if (activity == null) {
@@ -341,8 +404,11 @@ class Authentication(
         }
     }
 
-    private fun authWithGoogle(idToken: String) {
-        val credential = GoogleAuthProvider.getCredential(idToken, null)
+    // The credential comes from Google: the account picker's, or the one a refused link kept.
+    private fun signInWithCredential(
+        operation: String,
+        credential: AuthCredential,
+    ) {
         auth
             .signInWithCredential(credential)
             .addOnSuccessListener { authResult ->
@@ -350,7 +416,7 @@ class Authentication(
                 if (godotUser == null) {
                     Log.e(TAG, "Authentication with Google succeeded but user is null.")
                     fail(
-                        OPERATION_SIGN_IN_WITH_GOOGLE,
+                        operation,
                         SIGNAL_AUTH_FAILURE,
                         AuthErrorCodes.UNKNOWN,
                         "Authentication with Google succeeded but user is null.",
@@ -362,11 +428,50 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_AUTH_SUCCESS, godotUser.getRawData())
             }.addOnFailureListener { e ->
                 Log.w(TAG, "signInWithCredential:failure", e)
-                fail(OPERATION_SIGN_IN_WITH_GOOGLE, SIGNAL_AUTH_FAILURE, e)
+                fail(operation, SIGNAL_AUTH_FAILURE, e)
             }
     }
 
-    private fun linkWithGoogle(idToken: String) {
+    private fun reauthenticate(idToken: String) {
+        // The account picker was open for a while: check the user again.
+        val currentUser = auth.currentUser
+        if (currentUser == null) {
+            Log.e(TAG, "No user signed in during reauthenticate.")
+            fail(
+                OPERATION_REAUTHENTICATE_WITH_GOOGLE,
+                SIGNAL_REAUTHENTICATE_FAILURE,
+                AuthErrorCodes.NO_USER,
+                "No user signed in.",
+            )
+            return
+        }
+        currentUser
+            .reauthenticate(GoogleAuthProvider.getCredential(idToken, null))
+            .addOnSuccessListener {
+                val godotUser = getCurrentFirebaseUser()
+                if (godotUser == null) {
+                    Log.e(TAG, "Re-authentication succeeded but user is null.")
+                    fail(
+                        OPERATION_REAUTHENTICATE_WITH_GOOGLE,
+                        SIGNAL_REAUTHENTICATE_FAILURE,
+                        AuthErrorCodes.UNKNOWN,
+                        "Re-authentication succeeded but user is null.",
+                    )
+                    return@addOnSuccessListener
+                }
+                Log.d(TAG, "reauthenticate:success")
+                plugin.emitGodotSignal(SIGNAL_REAUTHENTICATE_SUCCESS, godotUser.getRawData())
+            }.addOnFailureListener { e ->
+                // A Google account other than the user's own fails here as user_mismatch.
+                Log.w(TAG, "reauthenticate:failure", e)
+                fail(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE, e)
+            }
+    }
+
+    private fun linkWithGoogle(
+        idToken: String,
+        generation: Int,
+    ) {
         // The account picker was open for a while: check the user again.
         val currentUser = auth.currentUser
         if (currentUser == null) {
@@ -409,7 +514,45 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_LINK_SUCCESS, godotUser.getRawData())
             }.addOnFailureListener { e ->
                 Log.w(TAG, "linkWithCredential:failure", e)
+                // Kept before the failure goes out, so a game that hears it can already ask for it.
+                if (AuthErrorCodes.of(e) == AuthErrorCodes.CREDENTIAL_ALREADY_IN_USE) {
+                    val refused = (e as? FirebaseAuthUserCollisionException)?.updatedCredential ?: credential
+                    pendingCredential.keep(generation, refused)
+                }
                 fail(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE, e)
             }
+    }
+
+    /**
+     * The Google credential of a link that failed with credential_already_in_use, which
+     * sign_in_with_pending_credential signs in with. Each sign-out and each new Google flow drops it
+     * and starts a new generation, so a link answered late can't bring back what they dropped.
+     * GDScript calls on Godot's render thread and the link answers on the UI thread, hence the lock.
+     */
+    private class PendingCredential {
+        private var credential: AuthCredential? = null
+        private var generation = 0
+
+        @Synchronized
+        fun drop(): Int {
+            credential = null
+            return ++generation
+        }
+
+        @Synchronized
+        fun keep(
+            generation: Int,
+            credential: AuthCredential,
+        ) {
+            if (generation == this.generation) {
+                this.credential = credential
+            }
+        }
+
+        @Synchronized
+        fun take(): AuthCredential? = credential.also { credential = null }
+
+        @Synchronized
+        fun isKept(): Boolean = credential != null
     }
 }

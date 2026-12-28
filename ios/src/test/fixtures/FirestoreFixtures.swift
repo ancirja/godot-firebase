@@ -80,6 +80,8 @@ final class MockFirestoreEmitter: NSObject, SignalEmitting {
 	func emitEmailVerificationSent(_ success: Bool) {}
 	func emitUserDeleted(_ success: Bool) {}
 	func emitAuthError(_ operation: String, code: String, message: String) {}
+	func emitReauthenticateSuccess(_ user: GodotFirebaseUser) {}
+	func emitReauthenticateFailure(_ error: String) {}
 
 	// -----------------------------------------------------------------------
 	// MARK: SignalEmitting — Firestore

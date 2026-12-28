@@ -32,9 +32,14 @@ final class MockAuthenticationEmitter: NSObject, SignalEmitting {
 	private(set) var emailVerificationSentValues: [Bool] = []
 	private(set) var userDeletedValues: [Bool] = []
 	private(set) var authErrors: [AuthErrorRecord] = []
+	private(set) var reauthenticateSuccessUsers: [GodotFirebaseUser] = []
+	private(set) var reauthenticateFailureErrors: [String] = []
 
 	/// The auth signals in the order they went out, by their GDScript names.
 	private(set) var signals: [String] = []
+
+	/// Called with each auth_error as it goes out, so a test can check the state at that moment.
+	var onAuthError: ((AuthErrorRecord) -> Void)?
 
 	var lastAuthSuccess: GodotFirebaseUser? { authSuccessUsers.last }
 	var lastAuthFailure: String? { authFailureErrors.last }
@@ -44,6 +49,8 @@ final class MockAuthenticationEmitter: NSObject, SignalEmitting {
 	var lastPasswordResetSent: Bool? { passwordResetSentValues.last }
 	var lastEmailVerificationSent: Bool? { emailVerificationSentValues.last }
 	var lastUserDeleted: Bool? { userDeletedValues.last }
+	var lastReauthenticateSuccess: GodotFirebaseUser? { reauthenticateSuccessUsers.last }
+	var lastReauthenticateFailure: String? { reauthenticateFailureErrors.last }
 
 	func reset() {
 		authSuccessUsers = []
@@ -55,6 +62,8 @@ final class MockAuthenticationEmitter: NSObject, SignalEmitting {
 		emailVerificationSentValues = []
 		userDeletedValues = []
 		authErrors = []
+		reauthenticateSuccessUsers = []
+		reauthenticateFailureErrors = []
 		signals = []
 	}
 
@@ -99,8 +108,20 @@ final class MockAuthenticationEmitter: NSObject, SignalEmitting {
 	}
 
 	func emitAuthError(_ operation: String, code: String, message: String) {
-		authErrors.append(AuthErrorRecord(operation: operation, code: code, message: message))
+		let record = AuthErrorRecord(operation: operation, code: code, message: message)
+		authErrors.append(record)
 		signals.append("auth_error")
+		onAuthError?(record)
+	}
+
+	func emitReauthenticateSuccess(_ user: GodotFirebaseUser) {
+		reauthenticateSuccessUsers.append(user)
+		signals.append("reauthenticate_success")
+	}
+
+	func emitReauthenticateFailure(_ error: String) {
+		reauthenticateFailureErrors.append(error)
+		signals.append("reauthenticate_failure")
 	}
 
 	// Firestore signals — no-ops; MockAuthenticationEmitter is used only in
@@ -144,6 +165,14 @@ final class MockAuthUser: AuthUserProviding {
 	/// nil = link succeeds; non-nil = link fails with this error.
 	var linkError: Error?
 
+	/// Set before the test exercises reauthenticateWithGoogle.
+	/// nil = re-authentication succeeds; non-nil = it fails with this error.
+	var reauthenticateError: Error?
+
+	/// The credentials link and reauthenticate received, in order.
+	private(set) var linkCredentials: [AuthCredential] = []
+	private(set) var reauthenticateCredentials: [AuthCredential] = []
+
 	init(
 		uid: String = "uid-default",
 		displayName: String? = "Test User",
@@ -168,7 +197,7 @@ final class MockAuthUser: AuthUserProviding {
 		completion?(deleteError)
 	}
 
-	/// Called by Authentication.linkWithGoogle(idToken:accessToken:).
+	/// Called by Authentication.linkWithGoogle(idToken:accessToken:generation:).
 	/// Authentication ignores the AuthDataResult and calls getCurrentUser()
 	/// immediately after, so we always pass nil for the result object.
 	///
@@ -178,8 +207,14 @@ final class MockAuthUser: AuthUserProviding {
 	var onLinkCallback: (() -> Void)?
 
 	func link(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?) {
+		linkCredentials.append(credential)
 		onLinkCallback?()
 		completion?(nil, linkError)
+	}
+
+	func reauthenticate(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?) {
+		reauthenticateCredentials.append(credential)
+		completion?(nil, reauthenticateError)
 	}
 }
 
@@ -208,6 +243,9 @@ final class MockAuth: AuthProviding {
 	/// so currentUser must already reflect the post-sign-in state.
 	var signInWithCredentialError: Error?
 
+	/// The credentials signIn(with:) received, in order.
+	private(set) var signInCredentials: [AuthCredential] = []
+
 	var signOutError: Error?
 	var sendPasswordResetError: Error?
 
@@ -232,6 +270,7 @@ final class MockAuth: AuthProviding {
 	}
 
 	func signIn(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?) {
+		signInCredentials.append(credential)
 		completion?(nil, signInWithCredentialError)
 	}
 
@@ -353,6 +392,17 @@ enum Fixtures {
 		)
 	}
 
+	// MARK: Credentials
+
+	/// A Google credential, built without a Firebase app.  Its tokens can't be
+	/// read back, so tests tell credentials apart by identity.
+	static func makeGoogleCredential(
+		idToken: String = "updated-id-token",
+		accessToken: String = "updated-access-token"
+	) -> AuthCredential {
+		GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
+	}
+
 	// MARK: Errors
 
 	static func makeError(_ message: String = "Test error") -> NSError {
@@ -363,6 +413,16 @@ enum Fixtures {
 	/// because an AuthErrorCode bridged to NSError gets another domain.
 	static func makeAuthError(_ code: AuthErrorCode, _ message: String = "Test error") -> NSError {
 		NSError(domain: AuthErrors.domain, code: code.rawValue, userInfo: [NSLocalizedDescriptionKey: message])
+	}
+
+	/// Firebase's answer to a link with a Google account that belongs to another
+	/// user.  It carries the credential to sign in to that account with, when given.
+	static func makeCredentialInUseError(updatedCredential: AuthCredential? = nil) -> NSError {
+		var userInfo: [String: Any] = [NSLocalizedDescriptionKey: "In use."]
+		if let updatedCredential {
+			userInfo[AuthErrors.userInfoUpdatedCredentialKey] = updatedCredential
+		}
+		return NSError(domain: AuthErrors.domain, code: AuthErrorCode.credentialAlreadyInUse.rawValue, userInfo: userInfo)
 	}
 
 	/// A failure as Google Sign-In delivers it.

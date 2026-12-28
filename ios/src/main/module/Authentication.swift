@@ -26,17 +26,23 @@ import UIKit
 		static let signInWithGoogle = "sign_in_with_google"
 		static let signInAnonymously = "sign_in_anonymously"
 		static let linkAnonymousWithGoogle = "link_anonymous_with_google"
+		static let reauthenticateWithGoogle = "reauthenticate_with_google"
+		static let signInWithPendingCredential = "sign_in_with_pending_credential"
 		static let signOut = "sign_out"
 		static let sendVerificationEmail = "send_verification_email"
 		static let sendPasswordResetEmail = "send_password_reset_email"
 		static let deleteCurrentUser = "delete_current_user"
 	}
 
-	/// The signal a failed sign-in or link reports on after auth_error.
+	/// The signal a failed sign-in, link or re-authentication reports on after auth_error.
 	enum FailureSignal {
 		case auth
 		case link
+		case reauthenticate
 	}
+
+	// Firebase names no provider for anonymous sign-in; is_provider_available takes this one.
+	private static let anonymousProviderID = "anonymous"
 
 	// -----------------------------------------------------------------------
 	// MARK: State
@@ -59,6 +65,8 @@ import UIKit
 	/// In production the view controller is independently owned by the window
 	/// hierarchy, so there is no retain cycle in either context.
 	var viewController: UIViewController?
+
+	var pendingCredential = PendingCredential()
 
 	// -----------------------------------------------------------------------
 	// MARK: Initialisers
@@ -181,6 +189,21 @@ import UIKit
 		}
 	}
 
+	// MARK: isProviderAvailable
+
+	// Whether this app can sign in with the provider. Email and anonymous sign-in need no setup in
+	// the app; a provider turned off in the Firebase console still fails with operation_not_allowed.
+	@objc public func isProviderAvailable(_ providerID: String) -> Bool {
+		switch providerID {
+		case GoogleAuthProvider.id:
+			return viewController != nil && googleSignIn.prepareSignIn() == nil
+		case EmailAuthProvider.id, Self.anonymousProviderID:
+			return true
+		default:
+			return false
+		}
+	}
+
 	// MARK: isSignedIn
 
 	@objc public func isSignedIn() -> Bool {
@@ -190,6 +213,7 @@ import UIKit
 	// MARK: signOut
 
 	@objc public func signOut() {
+		pendingCredential.drop()
 		do {
 			try auth.signOut()
 			googleSignIn.signOut()
@@ -297,6 +321,8 @@ extension Authentication {
 			emitter.emitAuthFailure(message)
 		case .link:
 			emitter.emitLinkFailure(message)
+		case .reauthenticate:
+			emitter.emitReauthenticateFailure(message)
 		}
 	}
 

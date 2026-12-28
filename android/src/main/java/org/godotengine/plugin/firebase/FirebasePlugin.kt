@@ -79,6 +79,18 @@ class FirebasePlugin(
             fun link_anonymous_with_google() = auth.linkAnonymousWithGoogle()
 
     @UsedByGodot
+            fun reauthenticate_with_google() = auth.reauthenticateWithGoogle()
+
+    @UsedByGodot
+            fun has_pending_credential() = auth.hasPendingCredential()
+
+    @UsedByGodot
+            fun sign_in_with_pending_credential() = auth.signInWithPendingCredential()
+
+    @UsedByGodot
+            fun is_provider_available(providerId: String) = auth.isProviderAvailable(providerId)
+
+    @UsedByGodot
             fun sign_in(
         email: String,
         password: String,

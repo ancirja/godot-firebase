@@ -81,17 +81,17 @@ func test_auth_calls_without_singleton_are_safe() -> void:
 	expect_warning(SINGLETON_WARNING)
 	assert_false(__auth.is_signed_in(), "nobody is signed in without the native plugin")
 	assert_true(__auth.get_current_user() == null, "there is no current user without the native plugin")
+	assert_false(__auth.has_pending_credential(), "no credential is kept without the native plugin")
+	assert_false(__auth.is_provider_available("password"), "no provider is available without the native plugin")
 	__auth.sign_in("user@example.com", "password")
+	__auth.reauthenticate_with_google()
+	__auth.sign_in_with_pending_credential()
 	__auth.sign_out()
 
 
 func test_auth_wraps_native_errors() -> void:
 	var __auth: FirebaseAuth = FirebaseAuth.new()
-	var __native: Object = Object.new()
-	for __signal in __auth.get_script().get_script_signal_list():
-		__native.add_user_signal(__signal.name)
-	__auth._plugin_singleton = __native
-	__auth._connect_signals()
+	var __native: Object = _fake_native_plugin(__auth)
 	var __received: Array = []
 	__auth.auth_error.connect(func(a_error): __received.append(a_error))
 	__native.emit_signal(&"auth_error", {"operation": "sign_in_with_google", "code": "cancelled", "message": "Closed"})
@@ -103,6 +103,24 @@ func test_auth_wraps_native_errors() -> void:
 	assert_eq(__error.get_operation(), "sign_in_with_google")
 	assert_eq(__error.get_code(), FirebaseAuthError.CANCELLED)
 	assert_eq(__error.get_message(), "Closed")
+
+
+func test_auth_wraps_reauthentication() -> void:
+	var __auth: FirebaseAuth = FirebaseAuth.new()
+	var __native: Object = _fake_native_plugin(__auth)
+	var __users: Array = []
+	var __failures: Array = []
+	__auth.reauthenticate_success.connect(func(a_user): __users.append(a_user))
+	__auth.reauthenticate_failure.connect(func(a_message): __failures.append(a_message))
+	__native.emit_signal(&"reauthenticate_success", {"user_id": "uid-1", "is_anonymous": false})
+	__native.emit_signal(&"reauthenticate_failure", "Mismatch")
+	__auth.free()
+	__native.free()
+
+	assert_eq(__users.size(), 1)
+	var __user: FirebaseUser = __users[0]
+	assert_eq(__user.get_user_id(), "uid-1")
+	assert_eq(__failures, ["Mismatch"])
 
 
 func test_auth_error_defaults() -> void:
@@ -222,3 +240,13 @@ func test_configuration_warnings() -> void:
 		"2 RealtimeDatabase nodes detected" in "\n".join(_node._get_configuration_warnings()),
 		"two RealtimeDatabase nodes must warn"
 	)
+
+
+## A stand-in for the native plugin with every signal of [param a_auth], which connects to it.
+func _fake_native_plugin(a_auth: FirebaseAuth) -> Object:
+	var __native: Object = Object.new()
+	for __signal in a_auth.get_script().get_script_signal_list():
+		__native.add_user_signal(__signal.name)
+	a_auth._plugin_singleton = __native
+	a_auth._connect_signals()
+	return __native

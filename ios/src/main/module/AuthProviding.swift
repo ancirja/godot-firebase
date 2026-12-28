@@ -28,6 +28,7 @@ public protocol AuthUserProviding: AnyObject {
 	func sendEmailVerification(completion: ((Error?) -> Void)?)
 	func delete(completion: ((Error?) -> Void)?)
 	func link(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?)
+	func reauthenticate(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?)
 }
 
 // MARK: FirebaseUserWrapper
@@ -64,6 +65,13 @@ public final class FirebaseUserWrapper: AuthUserProviding {
 		completion: ((AuthDataResult?, Error?) -> Void)?
 	) {
 		user.link(with: credential, completion: completion)
+	}
+
+	public func reauthenticate(
+		with credential: AuthCredential,
+		completion: ((AuthDataResult?, Error?) -> Void)?
+	) {
+		user.reauthenticate(with: credential, completion: completion)
 	}
 }
 

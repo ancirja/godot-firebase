@@ -51,6 +51,7 @@ object AuthErrorCodes {
     const val NO_USER = "no_user"
     const val NOT_ANONYMOUS = "not_anonymous"
     const val ALREADY_SIGNED_IN = "already_signed_in"
+    const val NO_PENDING_CREDENTIAL = "no_pending_credential"
 
     const val UNKNOWN = "unknown"
 

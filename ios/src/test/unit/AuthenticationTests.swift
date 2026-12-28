@@ -223,7 +223,7 @@ final class AuthenticationTests: XCTestCase {
 	//
 	// MockGoogleSignIn calls its completion synchronously.
 	// MockAuth.signIn(with:credential:) also calls its completion synchronously.
-	// Authentication.authWithGoogle then calls getCurrentUser() which reads
+	// Authentication.signInWithCredential then calls getCurrentUser() which reads
 	// auth.currentUser — so tests must set currentUser BEFORE calling
 	// signInWithGoogle(), not after.
 	// -----------------------------------------------------------------------
@@ -311,8 +311,8 @@ final class AuthenticationTests: XCTestCase {
 	//
 	// The link flow is:
 	//   linkAnonymousWithGoogle()
-	//     → requestGoogleTokens(onFailure:onTokens:)  (MockGoogleSignIn fires sync)
-	//     → linkWithGoogle(idToken:accessToken:)
+	//     → requestGoogleTokens(_:_:onTokens:)       (MockGoogleSignIn fires sync)
+	//     → linkWithGoogle(idToken:accessToken:generation:)
 	//     → auth.currentUser.link(with:completion:)  (MockAuthUser.link fires sync)
 	//     → getCurrentUser()                         (reads auth.currentUser)
 	//

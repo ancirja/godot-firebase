@@ -48,6 +48,7 @@ enum AuthErrorCodes {
 	static let noUser = "no_user"
 	static let notAnonymous = "not_anonymous"
 	static let alreadySignedIn = "already_signed_in"
+	static let noPendingCredential = "no_pending_credential"
 
 	static let unknown = "unknown"
 

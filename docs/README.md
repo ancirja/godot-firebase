@@ -28,7 +28,8 @@ A Godot plugin that provides a unified GDScript interface for **Firebase** servi
 **Key Features:**
 - **Firebase Authentication** — email/password, Google Sign-In, and anonymous sign-in
 - **User Management** — create accounts, sign in/out, delete users, send verification and password-reset emails
-- **Account Linking** — link anonymous accounts to Google credentials
+- **Account Linking** — link anonymous accounts to Google credentials; when the Google account already has a Firebase user of its own, switch to it without showing the account picker again
+- **Re-authentication** — confirm the user's Google account again before calls that need a recent sign-in, such as deleting the account
 - **Authentication Error Codes** — every failed authentication call also reports a `FirebaseAuthError` whose code is the same on Android and iOS
 - **Cloud Firestore** — add, set, get, update, and delete documents; query entire collections; filter, order, limit, and count documents on the server; and subscribe to real-time document change notifications
 - **Typed Firestore Results** — all Firestore responses are wrapped in `FirestoreDocument`, `FirestoreResult`, or `FirestoreError` objects rather than raw dictionaries
@@ -148,6 +149,38 @@ func _on_sign_out_success(success: bool) -> void:
 	print("Signed out successfully: %s" % success)
 ```
 
+### Google Account Example
+```gdscript
+@onready var auth: FirebaseAuth = $Firebase/FirebaseAuth
+
+func _ready() -> void:
+	auth.link_with_google_success.connect(_on_linked)
+	auth.reauthenticate_success.connect(_on_reauthenticated)
+	auth.auth_error.connect(_on_auth_error)
+	# Offer Google only when it is set up for this app
+	$GoogleButton.visible = auth.is_provider_available("google.com")
+
+func _on_google_button_pressed() -> void:
+	auth.link_anonymous_with_google() # The anonymous user keeps its uid and data
+
+func _on_delete_button_pressed() -> void:
+	auth.delete_current_user()
+
+func _on_linked(user: FirebaseUser) -> void:
+	print("Linked: %s" % user.get_email())
+
+func _on_reauthenticated(_user: FirebaseUser) -> void:
+	auth.delete_current_user() # Signed in again: the deletion can go through now
+
+func _on_auth_error(error: FirebaseAuthError) -> void:
+	if error.get_code() == FirebaseAuthError.CREDENTIAL_ALREADY_IN_USE and auth.has_pending_credential():
+		# The Google account has a Firebase user of its own. Once the player agrees,
+		# switch to it; auth_success follows:
+		auth.sign_in_with_pending_credential()
+	elif error.get_code() == FirebaseAuthError.REQUIRES_RECENT_LOGIN:
+		auth.reauthenticate_with_google()
+```
+
 ### Firestore Example
 ```gdscript
 @onready var firestore: Firestore = $Firebase/Firestore
@@ -248,7 +281,9 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | `password_reset_sent` | `success: bool` | Emitted after attempting to send a password-reset email, indicating whether it was sent successfully. |
 | `email_verification_sent` | `success: bool` | Emitted after attempting to send a verification email to the current user, indicating whether it was sent successfully. |
 | `user_deleted` | `success: bool` | Emitted after attempting to delete the current user's account, indicating whether the deletion succeeded. |
-| `auth_error` | `error: FirebaseAuthError` | Emitted for every failed call, just before the call's own failure signals (`auth_failure`, `link_with_google_failure`, or a `false` result), with a code that is the same on Android and iOS. See [FirebaseAuthError](#firebaseautherror). |
+| `auth_error` | `error: FirebaseAuthError` | Emitted for every failed call, just before the call's own failure signals (`auth_failure`, `link_with_google_failure`, `reauthenticate_failure`, or a `false` result), with a code that is the same on Android and iOS. See [FirebaseAuthError](#firebaseautherror). |
+| `reauthenticate_success` | `user: FirebaseUser` | Emitted when `reauthenticate_with_google()` has signed the current user in again. |
+| `reauthenticate_failure` | `error_message: String` | Emitted when `reauthenticate_with_google()` fails. |
 
 ### Firestore Signals
 
@@ -296,7 +331,11 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | `sign_in(email: String, password: String)` | `void` | Signs in an existing user with email and password. Emits `auth_success` or `auth_failure`. |
 | `sign_in_with_google()` | `void` | Shows Google's account picker (Credential Manager on Android) and signs in with the chosen account. Emits `auth_success` or `auth_failure`. |
 | `sign_in_anonymously()` | `void` | Signs in the user anonymously. Emits `auth_success` or `auth_failure`. |
-| `link_anonymous_with_google()` | `void` | Links the currently signed-in anonymous account to a Google credential. Emits `link_with_google_success` or `link_with_google_failure`. |
+| `link_anonymous_with_google()` | `void` | Links the currently signed-in anonymous account to a Google credential. Emits `link_with_google_success` or `link_with_google_failure`. When the Google account already belongs to another Firebase user (`credential_already_in_use`), keeps its credential for `sign_in_with_pending_credential()`. |
+| `has_pending_credential()` | `bool` | Returns `true` while a credential is kept for `sign_in_with_pending_credential()`. It is kept until it is used, `sign_out()` is called, or another Google sign-in, link or re-authentication starts. |
+| `sign_in_with_pending_credential()` | `void` | Signs in to the Firebase user that owns the Google account a link found in use, without showing the account picker again. Emits `auth_success` or `auth_failure`; with no credential kept, it fails with `no_pending_credential`. |
+| `reauthenticate_with_google()` | `void` | Shows Google's account picker and signs the current user in again, as calls such as `delete_current_user()` need when the last sign-in is some time ago (`requires_recent_login`). Emits `reauthenticate_success` or `reauthenticate_failure`; a Google account other than the user's own fails with `user_mismatch`. |
+| `is_provider_available(provider_id: String)` | `bool` | Returns `true` when this app can sign in with the provider: `google.com` once Google sign-in is set up (see [Platform-Specific Notes](#platform-specific-notes)), `password` and `anonymous` always. A provider turned off in the Firebase console still fails with `operation_not_allowed`. |
 | `is_signed_in()` | `bool` | Returns `true` if a user is currently signed in, `false` otherwise. |
 | `get_current_user()` | `FirebaseUser` | Returns a `FirebaseUser` for the currently signed-in user, or `null` if no user is signed in. |
 | `sign_out()` | `void` | Signs out the current user. Emits `sign_out_success`. |
@@ -354,7 +393,7 @@ Paths are relative to the database root and use `/` between segments (e.g. `"pla
 ## <img src="https://raw.githubusercontent.com/godot-mobile-plugins/godot-firebase/main/addon/src/main/icon.png" width="20"> Classes
 
 ### <img src="https://raw.githubusercontent.com/godot-mobile-plugins/godot-firebase/main/addon/src/main/icon.png" width="16"> FirebaseUser
-Extends `RefCounted`. Encapsulates the profile data of an authenticated Firebase user. Instances are returned by `FirebaseAuth.get_current_user()` and carried by the `auth_success` and `link_with_google_success` signals.
+Extends `RefCounted`. Encapsulates the profile data of an authenticated Firebase user. Instances are returned by `FirebaseAuth.get_current_user()` and carried by the `auth_success`, `link_with_google_success` and `reauthenticate_success` signals.
 
 | Method | Returns | Description |
 | :--- | :---: | :--- |
@@ -395,11 +434,11 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 | `not_configured` | Google sign-in isn't set up, e.g. the web client ID is missing on Android, or the client ID or its URL scheme on iOS. |
 | `network` | Firebase couldn't be reached. |
 | `too_many_requests` | Firebase blocked the device after too many requests; try again later. |
-| `credential_already_in_use` | The Google account already belongs to another Firebase user. |
+| `credential_already_in_use` | The Google account already belongs to another Firebase user. The link keeps the credential for `sign_in_with_pending_credential()`. |
 | `email_already_in_use` | Another account uses the email address. |
 | `account_exists_with_different_credential` | An account with the same email address signs in another way. |
 | `requires_recent_login` | The call needs a recent sign-in, e.g. `delete_current_user()`. |
-| `user_mismatch` | The credential belongs to another user. |
+| `user_mismatch` | The credential belongs to another user, e.g. `reauthenticate_with_google()` with another Google account. |
 | `operation_not_allowed` | The sign-in provider is turned off in the Firebase console. |
 | `invalid_credential` | The credential is malformed or has expired. With email enumeration protection on, the default for projects created since September 2023, it also stands for a wrong password or an unknown email address. |
 | `invalid_email` | The email address is malformed. |
@@ -411,6 +450,7 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 | `no_user` | The call needs a signed-in user. |
 | `not_anonymous` | Only an anonymous user can be linked. |
 | `already_signed_in` | `sign_in_anonymously()` needs nobody signed in. |
+| `no_pending_credential` | `sign_in_with_pending_credential()` found no credential kept. |
 | `unknown` | Any other failure; the message has the details. |
 
 ---
@@ -568,7 +608,7 @@ Main (Node)
    - For Google Sign-In, which uses Credential Manager and needs Google Play services on the device:
 		- Enable the Google provider under Authentication > Sign-in method
 		- Add the SHA-1 fingerprint of every key that signs your app (the debug keystore, your upload key and, with Play App Signing, the app signing key) in Project settings > Your apps
-		- Download `google-services.json` after these steps, so that it contains the web client ID (`default_web_client_id`). Without it, `sign_in_with_google()` and `link_anonymous_with_google()` fail with `Google Sign-In not initialized.`
+		- Download `google-services.json` after these steps, so that it contains the web client ID (`default_web_client_id`). Without it, `sign_in_with_google()`, `link_anonymous_with_google()` and `reauthenticate_with_google()` fail with `Google Sign-In not initialized.`, and `is_provider_available("google.com")` returns `false`
 - **Troubleshooting:**
 - Logs: `adb logcat | grep 'godot'` (Linux), `adb.exe logcat | select-string "godot"` (Windows)
 - You may find the following resources helpful:
@@ -587,7 +627,7 @@ Main (Node)
    - For Google Sign-In:
 		- Enable the Google provider under Authentication > Sign-in method, then download `GoogleService-Info.plist` again, so that it contains `CLIENT_ID` and `REVERSED_CLIENT_ID`. The plugin signs in with `CLIENT_ID` unless your `Info.plist` sets `GIDClientID`
 		- Register `REVERSED_CLIENT_ID` as a URL scheme of your app, for example in the iOS export preset's Application > Additional Plist Content: `<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>com.googleusercontent.apps.YOUR-CLIENT-ID</string></array></dict></array>`
-		- Without these, `sign_in_with_google()` and `link_anonymous_with_google()` fail with `Google Sign-In not initialized.`, and the Xcode log gives the reason
+		- Without these, `sign_in_with_google()`, `link_anonymous_with_google()` and `reauthenticate_with_google()` fail with `Google Sign-In not initialized.`, `is_provider_available("google.com")` returns `false`, and the Xcode log gives the reason
 - View Xcode logs while running the game for troubleshooting.
 - See [Godot iOS Export Troubleshooting](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html#troubleshooting).
 
