@@ -6,9 +6,12 @@ package org.godotengine.plugin.firebase
 import android.app.Activity
 import android.content.res.Resources
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import io.mockk.clearAllMocks
@@ -18,6 +21,8 @@ import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
+import org.godotengine.godot.Dictionary
 import org.godotengine.godot.Godot
 import org.godotengine.plugin.firebase.fixtures.Fixtures
 import org.junit.jupiter.api.AfterEach
@@ -118,6 +123,30 @@ class AuthenticationTest {
     /** Stub FirebaseAuth so no user is currently signed in. */
     private fun signOutState() {
         every { mockFirebaseAuth.currentUser } returns null
+    }
+
+    /** The Dictionary that auth_error carries. */
+    private fun authError(
+        operation: String,
+        code: String,
+        message: String,
+    ) = Dictionary().apply {
+        this["operation"] = operation
+        this["code"] = code
+        this["message"] = message
+    }
+
+    /** Checks that exactly one auth_error went out, with [error], before [failureSignal] with [message]. */
+    private fun verifyReported(
+        error: Dictionary,
+        failureSignal: String,
+        message: String,
+    ) {
+        verify(exactly = 1) { mockPlugin.emitGodotSignal("auth_error", any()) }
+        verifyOrder {
+            mockPlugin.emitGodotSignal("auth_error", error)
+            mockPlugin.emitGodotSignal(failureSignal, message)
+        }
     }
 
     /**
@@ -745,6 +774,281 @@ class AuthenticationTest {
     }
 
     // =========================================================================
+    // auth_error
+    // =========================================================================
+
+    @Nested
+    @DisplayName("auth_error")
+    inner class AuthError {
+        @Test
+        @DisplayName("reports a refused email sign-in with its code before auth_failure")
+        fun `reports a failed sign_in`() {
+            every { mockFirebaseAuth.signInWithEmailAndPassword(any(), any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_WRONG_PASSWORD", "The password is invalid."))
+
+            authentication.signIn("user@example.com", "wrong")
+
+            verifyReported(
+                authError("sign_in", "wrong_password", "The password is invalid."),
+                "auth_failure",
+                "The password is invalid.",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a refused account creation as create_user")
+        fun `reports a failed create_user`() {
+            every { mockFirebaseAuth.createUserWithEmailAndPassword(any(), any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_EMAIL_ALREADY_IN_USE", "Email in use"))
+
+            authentication.createUser("taken@example.com", "password")
+
+            verifyReported(
+                authError("create_user", "email_already_in_use", "Email in use"),
+                "auth_failure",
+                "Email in use",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a success without a user as unknown")
+        fun `reports a missing user after success as unknown`() {
+            signOutState()
+            every { mockFirebaseAuth.signInWithEmailAndPassword(any(), any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(null))
+
+            authentication.signIn("user@example.com", "password")
+
+            verifyReported(
+                authError("sign_in", "unknown", "Authentication succeeded but user is null."),
+                "auth_failure",
+                "Authentication succeeded but user is null.",
+            )
+        }
+
+        @Test
+        @DisplayName("reports an anonymous sign-in over a signed-in user as already_signed_in")
+        fun `reports sign_in_anonymously when already signed in`() {
+            signInAs(Fixtures.mockFirebaseUser())
+
+            authentication.signInAnonymously()
+
+            verifyReported(
+                authError("sign_in_anonymously", "already_signed_in", "User is already signed in."),
+                "auth_failure",
+                "User is already signed in.",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a failed anonymous sign-in with Firebase's code")
+        fun `reports a failed sign_in_anonymously`() {
+            signOutState()
+            every { mockFirebaseAuth.signInAnonymously() } returns
+                Fixtures.failureTask(FirebaseNetworkException("Network error"))
+
+            authentication.signInAnonymously()
+
+            verifyReported(
+                authError("sign_in_anonymously", "network", "Network error"),
+                "auth_failure",
+                "Network error",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a closed account picker as cancelled")
+        fun `reports a cancelled sign_in_with_google`() {
+            googleIdTokens.result = GoogleIdTokenResult.Failure(GetCredentialCancellationException("Cancelled"))
+
+            authentication.signInWithGoogle()
+
+            verifyReported(authError("sign_in_with_google", "cancelled", "Cancelled"), "auth_failure", "Cancelled")
+        }
+
+        @Test
+        @DisplayName("reports Google sign-in without a web client ID as not_configured")
+        fun `reports sign_in_with_google when not configured`() {
+            every { mockResources.getIdentifier(any(), any(), any()) } returns 0
+            val freshAuth = Authentication(mockPlugin, googleIdTokens)
+            freshAuth.init(mockActivity)
+
+            freshAuth.signInWithGoogle()
+
+            verifyReported(
+                authError("sign_in_with_google", "not_configured", "Google Sign-In not initialized."),
+                "auth_failure",
+                "Google Sign-In not initialized.",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a Google credential that Firebase refuses")
+        fun `reports a failed firebase sign-in with google`() {
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_USER_DISABLED", "Disabled"))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+
+            authentication.signInWithGoogle()
+
+            verifyReported(authError("sign_in_with_google", "user_disabled", "Disabled"), "auth_failure", "Disabled")
+        }
+
+        @Test
+        @DisplayName("reports a link without a signed-in user as no_user")
+        fun `reports link without a user`() {
+            signOutState()
+
+            authentication.linkAnonymousWithGoogle()
+
+            verifyReported(
+                authError("link_anonymous_with_google", "no_user", "No user signed in."),
+                "link_with_google_failure",
+                "No user signed in.",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a link for a user who isn't anonymous as not_anonymous")
+        fun `reports link for a user who is not anonymous`() {
+            signInAs(Fixtures.mockFirebaseUser(isAnonymous = false))
+
+            authentication.linkAnonymousWithGoogle()
+
+            verifyReported(
+                authError("link_anonymous_with_google", "not_anonymous", "Current user is not anonymous."),
+                "link_with_google_failure",
+                "Current user is not anonymous.",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a device without a Google account as no_credential on the link")
+        fun `reports link without an account on the device`() {
+            signInAs(Fixtures.mockAnonymousFirebaseUser())
+            googleIdTokens.result = GoogleIdTokenResult.Failure(NoCredentialException("No account"))
+
+            authentication.linkAnonymousWithGoogle()
+
+            verifyReported(
+                authError("link_anonymous_with_google", "no_credential", "No account"),
+                "link_with_google_failure",
+                "No account",
+            )
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_failure", any()) }
+        }
+
+        @Test
+        @DisplayName("reports a Google account that belongs to another user as credential_already_in_use")
+        fun `reports a link refused by firebase`() {
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            signInAs(anonymousUser)
+            every { anonymousUser.linkWithCredential(any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_CREDENTIAL_ALREADY_IN_USE", "In use"))
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+
+            authentication.linkAnonymousWithGoogle()
+
+            verifyReported(
+                authError("link_anonymous_with_google", "credential_already_in_use", "In use"),
+                "link_with_google_failure",
+                "In use",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a user who stopped being anonymous while the picker was open as not_anonymous")
+        fun `reports the recheck after the picker`() {
+            signInAs(Fixtures.mockAnonymousFirebaseUser())
+            authentication.linkAnonymousWithGoogle()
+            signInAs(Fixtures.mockFirebaseUser())
+
+            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+
+            verifyReported(
+                authError("link_anonymous_with_google", "not_anonymous", "Current user is not anonymous."),
+                "link_with_google_failure",
+                "Current user is not anonymous.",
+            )
+        }
+
+        @Test
+        @DisplayName("reports a failed verification email before email_verification_sent and auth_failure")
+        fun `reports a failed send_verification_email`() {
+            val user = mockk<FirebaseUser>()
+            every { user.sendEmailVerification() } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_USER_TOKEN_EXPIRED", "Expired"))
+            signInAs(user)
+
+            authentication.sendVerificationEmail()
+
+            verify(exactly = 1) { mockPlugin.emitGodotSignal("auth_error", any()) }
+            verifyOrder {
+                mockPlugin.emitGodotSignal(
+                    "auth_error",
+                    authError("send_verification_email", "user_token_expired", "Expired"),
+                )
+                mockPlugin.emitGodotSignal("email_verification_sent", false)
+                mockPlugin.emitGodotSignal("auth_failure", "Failed to send verification email: Expired")
+            }
+        }
+
+        @Test
+        @DisplayName("reports a failed password reset before password_reset_sent and auth_failure")
+        fun `reports a failed send_password_reset_email`() {
+            every { mockFirebaseAuth.sendPasswordResetEmail(any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_INVALID_EMAIL", "Badly formatted"))
+
+            authentication.sendPasswordResetEmail("bad")
+
+            verify(exactly = 1) { mockPlugin.emitGodotSignal("auth_error", any()) }
+            verifyOrder {
+                mockPlugin.emitGodotSignal(
+                    "auth_error",
+                    authError("send_password_reset_email", "invalid_email", "Badly formatted"),
+                )
+                mockPlugin.emitGodotSignal("password_reset_sent", false)
+                mockPlugin.emitGodotSignal("auth_failure", "Failed to send password reset email: Badly formatted")
+            }
+        }
+
+        @Test
+        @DisplayName("reports a deletion that needs a recent sign-in before user_deleted and auth_failure")
+        fun `reports a failed delete_current_user`() {
+            val user = mockk<FirebaseUser>()
+            every { user.delete() } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_REQUIRES_RECENT_LOGIN", "Sign in again"))
+            signInAs(user)
+
+            authentication.deleteCurrentUser()
+
+            verify(exactly = 1) { mockPlugin.emitGodotSignal("auth_error", any()) }
+            verifyOrder {
+                mockPlugin.emitGodotSignal(
+                    "auth_error",
+                    authError("delete_current_user", "requires_recent_login", "Sign in again"),
+                )
+                mockPlugin.emitGodotSignal("user_deleted", false)
+                mockPlugin.emitGodotSignal("auth_failure", "Delete failed: Sign in again")
+            }
+        }
+
+        @Test
+        @DisplayName("stays silent when calls succeed")
+        fun `stays silent on success`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            every { mockFirebaseAuth.signInWithEmailAndPassword(any(), any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(user))
+
+            authentication.signIn("user@example.com", "password")
+            authentication.signOut()
+
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_error", any()) }
+        }
+    }
+
+    // =========================================================================
     // authSignals()
     // =========================================================================
 
@@ -752,9 +1056,9 @@ class AuthenticationTest {
     @DisplayName("authSignals()")
     inner class AuthSignals {
         @Test
-        @DisplayName("returns eight signals")
-        fun `returns 8 signals`() {
-            assertTrue(authentication.authSignals().size == 8)
+        @DisplayName("returns nine signals")
+        fun `returns 9 signals`() {
+            assertTrue(authentication.authSignals().size == 9)
         }
 
         @Test
@@ -771,6 +1075,7 @@ class AuthenticationTest {
                     "password_reset_sent",
                     "email_verification_sent",
                     "user_deleted",
+                    "auth_error",
                 )
             assertTrue(names.containsAll(expected)) {
                 "Missing signals: ${expected - names}"

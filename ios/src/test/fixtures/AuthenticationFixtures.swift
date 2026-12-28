@@ -5,7 +5,17 @@
 @testable import firebase_plugin    // adjust to your actual module name
 import FirebaseAuth
 import Foundation
+import GoogleSignIn
 import UIKit
+
+// MARK: - AuthErrorRecord
+
+/// One auth_error payload, as the emitter received it.
+struct AuthErrorRecord: Equatable {
+	let operation: String
+	let code: String
+	let message: String
+}
 
 // MARK: - MockAuthenticationEmitter
 
@@ -21,6 +31,10 @@ final class MockAuthenticationEmitter: NSObject, SignalEmitting {
 	private(set) var passwordResetSentValues: [Bool] = []
 	private(set) var emailVerificationSentValues: [Bool] = []
 	private(set) var userDeletedValues: [Bool] = []
+	private(set) var authErrors: [AuthErrorRecord] = []
+
+	/// The auth signals in the order they went out, by their GDScript names.
+	private(set) var signals: [String] = []
 
 	var lastAuthSuccess: GodotFirebaseUser? { authSuccessUsers.last }
 	var lastAuthFailure: String? { authFailureErrors.last }
@@ -40,16 +54,54 @@ final class MockAuthenticationEmitter: NSObject, SignalEmitting {
 		passwordResetSentValues = []
 		emailVerificationSentValues = []
 		userDeletedValues = []
+		authErrors = []
+		signals = []
 	}
 
-	func emitAuthSuccess(_ user: GodotFirebaseUser) { authSuccessUsers.append(user) }
-	func emitAuthFailure(_ error: String) { authFailureErrors.append(error) }
-	func emitLinkSuccess(_ user: GodotFirebaseUser) { linkSuccessUsers.append(user) }
-	func emitLinkFailure(_ error: String) { linkFailureErrors.append(error) }
-	func emitSignOutSuccess(_ success: Bool) { signOutSuccessValues.append(success) }
-	func emitPasswordResetSent(_ success: Bool) { passwordResetSentValues.append(success) }
-	func emitEmailVerificationSent(_ success: Bool) { emailVerificationSentValues.append(success) }
-	func emitUserDeleted(_ success: Bool) { userDeletedValues.append(success) }
+	func emitAuthSuccess(_ user: GodotFirebaseUser) {
+		authSuccessUsers.append(user)
+		signals.append("auth_success")
+	}
+
+	func emitAuthFailure(_ error: String) {
+		authFailureErrors.append(error)
+		signals.append("auth_failure")
+	}
+
+	func emitLinkSuccess(_ user: GodotFirebaseUser) {
+		linkSuccessUsers.append(user)
+		signals.append("link_with_google_success")
+	}
+
+	func emitLinkFailure(_ error: String) {
+		linkFailureErrors.append(error)
+		signals.append("link_with_google_failure")
+	}
+
+	func emitSignOutSuccess(_ success: Bool) {
+		signOutSuccessValues.append(success)
+		signals.append("sign_out_success")
+	}
+
+	func emitPasswordResetSent(_ success: Bool) {
+		passwordResetSentValues.append(success)
+		signals.append("password_reset_sent")
+	}
+
+	func emitEmailVerificationSent(_ success: Bool) {
+		emailVerificationSentValues.append(success)
+		signals.append("email_verification_sent")
+	}
+
+	func emitUserDeleted(_ success: Bool) {
+		userDeletedValues.append(success)
+		signals.append("user_deleted")
+	}
+
+	func emitAuthError(_ operation: String, code: String, message: String) {
+		authErrors.append(AuthErrorRecord(operation: operation, code: code, message: message))
+		signals.append("auth_error")
+	}
 
 	// Firestore signals — no-ops; MockAuthenticationEmitter is used only in
 	// auth tests and does not need to capture Firestore signals.
@@ -305,5 +357,16 @@ enum Fixtures {
 
 	static func makeError(_ message: String = "Test error") -> NSError {
 		NSError(domain: "com.test.firebase", code: -1, userInfo: [NSLocalizedDescriptionKey: message])
+	}
+
+	/// A failure as Firebase Auth delivers it.  Built from the domain and code,
+	/// because an AuthErrorCode bridged to NSError gets another domain.
+	static func makeAuthError(_ code: AuthErrorCode, _ message: String = "Test error") -> NSError {
+		NSError(domain: AuthErrors.domain, code: code.rawValue, userInfo: [NSLocalizedDescriptionKey: message])
+	}
+
+	/// A failure as Google Sign-In delivers it.
+	static func makeGoogleSignInError(_ code: GIDSignInError.Code, _ message: String = "Test error") -> NSError {
+		NSError(domain: kGIDSignInErrorDomain, code: code.rawValue, userInfo: [NSLocalizedDescriptionKey: message])
 	}
 }

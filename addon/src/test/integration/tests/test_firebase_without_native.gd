@@ -85,6 +85,33 @@ func test_auth_calls_without_singleton_are_safe() -> void:
 	__auth.sign_out()
 
 
+func test_auth_wraps_native_errors() -> void:
+	var __auth: FirebaseAuth = FirebaseAuth.new()
+	var __native: Object = Object.new()
+	for __signal in __auth.get_script().get_script_signal_list():
+		__native.add_user_signal(__signal.name)
+	__auth._plugin_singleton = __native
+	__auth._connect_signals()
+	var __received: Array = []
+	__auth.auth_error.connect(func(a_error): __received.append(a_error))
+	__native.emit_signal(&"auth_error", {"operation": "sign_in_with_google", "code": "cancelled", "message": "Closed"})
+	__auth.free()
+	__native.free()
+
+	assert_eq(__received.size(), 1)
+	var __error: FirebaseAuthError = __received[0]
+	assert_eq(__error.get_operation(), "sign_in_with_google")
+	assert_eq(__error.get_code(), FirebaseAuthError.CANCELLED)
+	assert_eq(__error.get_message(), "Closed")
+
+
+func test_auth_error_defaults() -> void:
+	var __error := FirebaseAuthError.new()
+	assert_eq(__error.get_operation(), "")
+	assert_eq(__error.get_code(), "")
+	assert_eq(__error.get_message(), "")
+
+
 func test_firestore_calls_without_singleton_are_safe() -> void:
 	var __firestore: Firestore = Firestore.new()
 	_node.add_child(__firestore)

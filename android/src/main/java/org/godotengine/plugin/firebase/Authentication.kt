@@ -11,6 +11,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import org.godotengine.godot.Dictionary
 import org.godotengine.godot.plugin.SignalInfo
+import org.godotengine.plugin.firebase.model.FirebaseAuthError
 import org.godotengine.plugin.firebase.model.GodotFirebaseUser
 
 class Authentication(
@@ -28,6 +29,17 @@ class Authentication(
         private const val SIGNAL_PASSWORD_RESET_SENT = "password_reset_sent"
         private const val SIGNAL_EMAIL_VERIFICATION_SENT = "email_verification_sent"
         private const val SIGNAL_USER_DELETED = "user_deleted"
+        private const val SIGNAL_AUTH_ERROR = "auth_error"
+
+        // An auth_error's operation: the name GDScript calls the method by
+        private const val OPERATION_CREATE_USER = "create_user"
+        private const val OPERATION_SIGN_IN = "sign_in"
+        private const val OPERATION_SIGN_IN_WITH_GOOGLE = "sign_in_with_google"
+        private const val OPERATION_SIGN_IN_ANONYMOUSLY = "sign_in_anonymously"
+        private const val OPERATION_LINK_ANONYMOUS_WITH_GOOGLE = "link_anonymous_with_google"
+        private const val OPERATION_SEND_VERIFICATION_EMAIL = "send_verification_email"
+        private const val OPERATION_SEND_PASSWORD_RESET_EMAIL = "send_password_reset_email"
+        private const val OPERATION_DELETE_CURRENT_USER = "delete_current_user"
     }
 
     // Set on the main thread by init(); read by calls that arrive on Godot's render thread.
@@ -46,6 +58,7 @@ class Authentication(
         signals.add(SignalInfo(SIGNAL_PASSWORD_RESET_SENT, Boolean::class.javaObjectType))
         signals.add(SignalInfo(SIGNAL_EMAIL_VERIFICATION_SENT, Boolean::class.javaObjectType))
         signals.add(SignalInfo(SIGNAL_USER_DELETED, Boolean::class.javaObjectType))
+        signals.add(SignalInfo(SIGNAL_AUTH_ERROR, Dictionary::class.java))
         return signals
     }
 
@@ -72,14 +85,19 @@ class Authentication(
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "User creation succeeded but user is null.")
-                    plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "User creation succeeded but user is null.")
+                    fail(
+                        OPERATION_CREATE_USER,
+                        SIGNAL_AUTH_FAILURE,
+                        AuthErrorCodes.UNKNOWN,
+                        "User creation succeeded but user is null.",
+                    )
                     return@addOnSuccessListener
                 }
                 Log.d(TAG, "User created with email: $email")
                 plugin.emitGodotSignal(SIGNAL_AUTH_SUCCESS, godotUser.getRawData())
             }.addOnFailureListener { e ->
                 Log.d(TAG, "User creation failed", e)
-                plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, e.message ?: "Unknown error")
+                fail(OPERATION_CREATE_USER, SIGNAL_AUTH_FAILURE, e)
             }
     }
 
@@ -88,15 +106,27 @@ class Authentication(
         val currentUser = auth.currentUser
         if (currentUser == null) {
             Log.e(TAG, "No user signed in.")
-            plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "No user signed in.")
+            fail(
+                OPERATION_LINK_ANONYMOUS_WITH_GOOGLE,
+                SIGNAL_LINK_FAILURE,
+                AuthErrorCodes.NO_USER,
+                "No user signed in.",
+            )
             return
         }
         if (!currentUser.isAnonymous) {
             Log.d(TAG, "Current user is not anonymous (uid=${currentUser.uid}). Cannot link.")
-            plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "Current user is not anonymous.")
+            fail(
+                OPERATION_LINK_ANONYMOUS_WITH_GOOGLE,
+                SIGNAL_LINK_FAILURE,
+                AuthErrorCodes.NOT_ANONYMOUS,
+                "Current user is not anonymous.",
+            )
             return
         }
-        requestGoogleIdToken(SIGNAL_LINK_FAILURE) { idToken -> linkWithGoogle(idToken) }
+        requestGoogleIdToken(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) { idToken ->
+            linkWithGoogle(idToken)
+        }
     }
 
     fun signIn(
@@ -110,20 +140,25 @@ class Authentication(
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "Authentication succeeded but user is null.")
-                    plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Authentication succeeded but user is null.")
+                    fail(
+                        OPERATION_SIGN_IN,
+                        SIGNAL_AUTH_FAILURE,
+                        AuthErrorCodes.UNKNOWN,
+                        "Authentication succeeded but user is null.",
+                    )
                     return@addOnSuccessListener
                 }
                 Log.d(TAG, "Signed in with email: $email")
                 plugin.emitGodotSignal(SIGNAL_AUTH_SUCCESS, godotUser.getRawData())
             }.addOnFailureListener { e ->
                 Log.d(TAG, "Sign-in with email failed", e)
-                plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, e.message ?: "Unknown error")
+                fail(OPERATION_SIGN_IN, SIGNAL_AUTH_FAILURE, e)
             }
     }
 
     fun signInWithGoogle() {
         Log.d(TAG, "Signing in with Google.")
-        requestGoogleIdToken(SIGNAL_AUTH_FAILURE) { idToken -> authWithGoogle(idToken) }
+        requestGoogleIdToken(OPERATION_SIGN_IN_WITH_GOOGLE, SIGNAL_AUTH_FAILURE) { idToken -> authWithGoogle(idToken) }
     }
 
     fun signInAnonymously() {
@@ -135,7 +170,12 @@ class Authentication(
                 "User already signed in (uid=${currentUser.uid}, " +
                     "isAnonymous=${currentUser.isAnonymous}). Skipping anonymous sign-in.",
             )
-            plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "User is already signed in.")
+            fail(
+                OPERATION_SIGN_IN_ANONYMOUSLY,
+                SIGNAL_AUTH_FAILURE,
+                AuthErrorCodes.ALREADY_SIGNED_IN,
+                "User is already signed in.",
+            )
             return
         }
         auth
@@ -144,7 +184,12 @@ class Authentication(
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "Anonymous sign-in succeeded but user is null.")
-                    plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Anonymous sign-in succeeded but user is null.")
+                    fail(
+                        OPERATION_SIGN_IN_ANONYMOUSLY,
+                        SIGNAL_AUTH_FAILURE,
+                        AuthErrorCodes.UNKNOWN,
+                        "Anonymous sign-in succeeded but user is null.",
+                    )
                     return@addOnSuccessListener
                 }
                 val uid = it.user?.uid
@@ -152,7 +197,7 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_AUTH_SUCCESS, godotUser.getRawData())
             }.addOnFailureListener { e ->
                 Log.d(TAG, "Anonymous sign-in failed", e)
-                plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, e.message ?: "Unknown error")
+                fail(OPERATION_SIGN_IN_ANONYMOUSLY, SIGNAL_AUTH_FAILURE, e)
             }
     }
 
@@ -187,6 +232,7 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_EMAIL_VERIFICATION_SENT, true)
             }?.addOnFailureListener { e ->
                 Log.e(TAG, "Failed to send verification email", e)
+                reportError(OPERATION_SEND_VERIFICATION_EMAIL, e)
                 plugin.emitGodotSignal(SIGNAL_EMAIL_VERIFICATION_SENT, false)
                 plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Failed to send verification email: ${e.message}")
             }
@@ -201,6 +247,7 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_PASSWORD_RESET_SENT, true)
             }.addOnFailureListener { e ->
                 Log.e(TAG, "Password reset failed", e)
+                reportError(OPERATION_SEND_PASSWORD_RESET_EMAIL, e)
                 plugin.emitGodotSignal(SIGNAL_PASSWORD_RESET_SENT, false)
                 plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Failed to send password reset email: ${e.message}")
             }
@@ -221,6 +268,7 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_USER_DELETED, true)
             }?.addOnFailureListener { e ->
                 Log.e(TAG, "Failed to delete user", e)
+                reportError(OPERATION_DELETE_CURRENT_USER, e)
                 plugin.emitGodotSignal(SIGNAL_USER_DELETED, false)
                 plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Delete failed: ${e.message}")
             }
@@ -231,9 +279,42 @@ class Authentication(
         return GodotFirebaseUser(user)
     }
 
+    // auth_error goes out before a call's own failure signals, so a game that listens to both
+    // has the code by the time the older signals arrive.
+    private fun reportError(
+        operation: String,
+        code: String,
+        message: String,
+    ) {
+        plugin.emitGodotSignal(SIGNAL_AUTH_ERROR, FirebaseAuthError(operation, code, message).getRawData())
+    }
+
+    private fun reportError(
+        operation: String,
+        error: Exception,
+    ) = reportError(operation, AuthErrorCodes.of(error), error.message ?: "Unknown error")
+
+    // Reports the failure on auth_error, then on the call's failure signal with the same message.
+    private fun fail(
+        operation: String,
+        failureSignal: String,
+        code: String,
+        message: String,
+    ) {
+        reportError(operation, code, message)
+        plugin.emitGodotSignal(failureSignal, message)
+    }
+
+    private fun fail(
+        operation: String,
+        failureSignal: String,
+        error: Exception,
+    ) = fail(operation, failureSignal, AuthErrorCodes.of(error), error.message ?: "Unknown error")
+
     // Each request carries its own continuation, so a link that fails can never turn the next
     // sign-in into a link.
     private fun requestGoogleIdToken(
+        operation: String,
         failureSignal: String,
         onIdToken: (String) -> Unit,
     ) {
@@ -241,7 +322,7 @@ class Authentication(
         val webClientId = webClientId
         if (activity == null || webClientId == null) {
             Log.e(TAG, "Google Sign-In not configured: default_web_client_id or the activity is missing.")
-            plugin.emitGodotSignal(failureSignal, "Google Sign-In not initialized.")
+            fail(operation, failureSignal, AuthErrorCodes.NOT_CONFIGURED, "Google Sign-In not initialized.")
             return
         }
         activity.runOnUiThread {
@@ -253,7 +334,7 @@ class Authentication(
 
                     is GoogleIdTokenResult.Failure -> {
                         Log.w(TAG, "Google sign-in failed", result.error)
-                        plugin.emitGodotSignal(failureSignal, result.error.message ?: "Unknown error")
+                        fail(operation, failureSignal, result.error)
                     }
                 }
             }
@@ -268,8 +349,10 @@ class Authentication(
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "Authentication with Google succeeded but user is null.")
-                    plugin.emitGodotSignal(
+                    fail(
+                        OPERATION_SIGN_IN_WITH_GOOGLE,
                         SIGNAL_AUTH_FAILURE,
+                        AuthErrorCodes.UNKNOWN,
                         "Authentication with Google succeeded but user is null.",
                     )
                     return@addOnSuccessListener
@@ -279,7 +362,7 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_AUTH_SUCCESS, godotUser.getRawData())
             }.addOnFailureListener { e ->
                 Log.w(TAG, "signInWithCredential:failure", e)
-                plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, e.message ?: "Unknown error")
+                fail(OPERATION_SIGN_IN_WITH_GOOGLE, SIGNAL_AUTH_FAILURE, e)
             }
     }
 
@@ -288,12 +371,22 @@ class Authentication(
         val currentUser = auth.currentUser
         if (currentUser == null) {
             Log.e(TAG, "No user signed in during linkWithGoogle.")
-            plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "No user signed in.")
+            fail(
+                OPERATION_LINK_ANONYMOUS_WITH_GOOGLE,
+                SIGNAL_LINK_FAILURE,
+                AuthErrorCodes.NO_USER,
+                "No user signed in.",
+            )
             return
         }
         if (!currentUser.isAnonymous) {
             Log.e(TAG, "The user is no longer anonymous during linkWithGoogle.")
-            plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "Current user is not anonymous.")
+            fail(
+                OPERATION_LINK_ANONYMOUS_WITH_GOOGLE,
+                SIGNAL_LINK_FAILURE,
+                AuthErrorCodes.NOT_ANONYMOUS,
+                "Current user is not anonymous.",
+            )
             return
         }
         val credential = GoogleAuthProvider.getCredential(idToken, null)
@@ -303,7 +396,12 @@ class Authentication(
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "linkWithCredential succeeded but user is null.")
-                    plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, "Link succeeded but user is null.")
+                    fail(
+                        OPERATION_LINK_ANONYMOUS_WITH_GOOGLE,
+                        SIGNAL_LINK_FAILURE,
+                        AuthErrorCodes.UNKNOWN,
+                        "Link succeeded but user is null.",
+                    )
                     return@addOnSuccessListener
                 }
                 val uid = authResult.user?.uid
@@ -311,7 +409,7 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_LINK_SUCCESS, godotUser.getRawData())
             }.addOnFailureListener { e ->
                 Log.w(TAG, "linkWithCredential:failure", e)
-                plugin.emitGodotSignal(SIGNAL_LINK_FAILURE, e.message ?: "Unknown error")
+                fail(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE, e)
             }
     }
 }

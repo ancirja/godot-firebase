@@ -17,6 +17,25 @@ import UIKit
 
 	private static let tag = "GodotFirebaseAuth"
 
+	/// An auth_error's operation: the name GDScript calls the method by.
+	private enum Operation {
+		static let createUser = "create_user"
+		static let signIn = "sign_in"
+		static let signInWithGoogle = "sign_in_with_google"
+		static let signInAnonymously = "sign_in_anonymously"
+		static let linkAnonymousWithGoogle = "link_anonymous_with_google"
+		static let signOut = "sign_out"
+		static let sendVerificationEmail = "send_verification_email"
+		static let sendPasswordResetEmail = "send_password_reset_email"
+		static let deleteCurrentUser = "delete_current_user"
+	}
+
+	/// The signal a failed sign-in or link reports on after auth_error.
+	private enum FailureSignal {
+		case auth
+		case link
+	}
+
 	// -----------------------------------------------------------------------
 	// MARK: State
 	// -----------------------------------------------------------------------
@@ -78,12 +97,17 @@ import UIKit
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] User creation failed: \(error.localizedDescription)")
-				self.emitter.emitAuthFailure(error.localizedDescription)
+				self.fail(Operation.createUser, .auth, error)
 				return
 			}
 			guard let godotUser = self.getCurrentUser() else {
 				NSLog("[\(Self.tag)] User creation succeeded but user is nil.")
-				self.emitter.emitAuthFailure("User creation succeeded but user is null.")
+				self.fail(
+					Operation.createUser,
+					.auth,
+					code: AuthErrorCodes.unknown,
+					message: "User creation succeeded but user is null."
+				)
 				return
 			}
 			NSLog("[\(Self.tag)] User created with email: \(email)")
@@ -98,12 +122,17 @@ import UIKit
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] Sign-in with email failed: \(error.localizedDescription)")
-				self.emitter.emitAuthFailure(error.localizedDescription)
+				self.fail(Operation.signIn, .auth, error)
 				return
 			}
 			guard let godotUser = self.getCurrentUser() else {
 				NSLog("[\(Self.tag)] Authentication succeeded but user is nil.")
-				self.emitter.emitAuthFailure("Authentication succeeded but user is null.")
+				self.fail(
+					Operation.signIn,
+					.auth,
+					code: AuthErrorCodes.unknown,
+					message: "Authentication succeeded but user is null."
+				)
 				return
 			}
 			NSLog("[\(Self.tag)] Signed in with email: \(email)")
@@ -119,19 +148,29 @@ import UIKit
 				"[\(Self.tag)] User already signed in (uid=\(currentUser.uid), " +
 					"isAnonymous=\(currentUser.isAnonymous)). Skipping anonymous sign-in."
 			)
-			emitter.emitAuthFailure("User is already signed in.")
+			fail(
+				Operation.signInAnonymously,
+				.auth,
+				code: AuthErrorCodes.alreadySignedIn,
+				message: "User is already signed in."
+			)
 			return
 		}
 		auth.signInAnonymously { [weak self] _, error in
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] Anonymous sign-in failed: \(error.localizedDescription)")
-				self.emitter.emitAuthFailure(error.localizedDescription)
+				self.fail(Operation.signInAnonymously, .auth, error)
 				return
 			}
 			guard let godotUser = self.getCurrentUser() else {
 				NSLog("[\(Self.tag)] Anonymous sign-in succeeded but user is nil.")
-				self.emitter.emitAuthFailure("Anonymous sign-in succeeded but user is null.")
+				self.fail(
+					Operation.signInAnonymously,
+					.auth,
+					code: AuthErrorCodes.unknown,
+					message: "Anonymous sign-in succeeded but user is null."
+				)
 				return
 			}
 			let uid = self.auth.currentUser?.uid ?? "unknown"
@@ -143,12 +182,9 @@ import UIKit
 	// MARK: signInWithGoogle
 
 	@objc public func signInWithGoogle() {
-		requestGoogleTokens(
-			onFailure: { [weak self] message in self?.emitter.emitAuthFailure(message) },
-			onTokens: { [weak self] idToken, accessToken in
-				self?.authWithGoogle(idToken: idToken, accessToken: accessToken)
-			}
-		)
+		requestGoogleTokens(Operation.signInWithGoogle, .auth) { [weak self] idToken, accessToken in
+			self?.authWithGoogle(idToken: idToken, accessToken: accessToken)
+		}
 	}
 
 	// MARK: linkAnonymousWithGoogle
@@ -156,21 +192,28 @@ import UIKit
 	@objc public func linkAnonymousWithGoogle() {
 		guard let currentUser = auth.currentUser else {
 			NSLog("[\(Self.tag)] No user signed in.")
-			emitter.emitLinkFailure("No user signed in.")
+			fail(
+				Operation.linkAnonymousWithGoogle,
+				.link,
+				code: AuthErrorCodes.noUser,
+				message: "No user signed in."
+			)
 			return
 		}
 		guard currentUser.isAnonymous else {
 			NSLog("[\(Self.tag)] Current user is not anonymous (uid=\(currentUser.uid)). Cannot link.")
-			emitter.emitLinkFailure("Current user is not anonymous.")
+			fail(
+				Operation.linkAnonymousWithGoogle,
+				.link,
+				code: AuthErrorCodes.notAnonymous,
+				message: "Current user is not anonymous."
+			)
 			return
 		}
 		NSLog("[\(Self.tag)] Linking anonymous user (uid=\(currentUser.uid)) with Google.")
-		requestGoogleTokens(
-			onFailure: { [weak self] message in self?.emitter.emitLinkFailure(message) },
-			onTokens: { [weak self] idToken, accessToken in
-				self?.linkWithGoogle(idToken: idToken, accessToken: accessToken)
-			}
-		)
+		requestGoogleTokens(Operation.linkAnonymousWithGoogle, .link) { [weak self] idToken, accessToken in
+			self?.linkWithGoogle(idToken: idToken, accessToken: accessToken)
+		}
 	}
 
 	// MARK: isSignedIn
@@ -189,6 +232,7 @@ import UIKit
 			emitter.emitSignOutSuccess(true)
 		} catch {
 			NSLog("[\(Self.tag)] Sign-out failed: \(error.localizedDescription)")
+			reportError(Operation.signOut, error)
 			emitter.emitSignOutSuccess(false)
 			emitter.emitAuthFailure("Failed to sign out: \(error.localizedDescription)")
 		}
@@ -202,6 +246,7 @@ import UIKit
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] Failed to send verification email: \(error.localizedDescription)")
+				self.reportError(Operation.sendVerificationEmail, error)
 				self.emitter.emitEmailVerificationSent(false)
 				self.emitter.emitAuthFailure(
 					"Failed to send verification email: \(error.localizedDescription)"
@@ -220,6 +265,7 @@ import UIKit
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] Password reset failed: \(error.localizedDescription)")
+				self.reportError(Operation.sendPasswordResetEmail, error)
 				self.emitter.emitPasswordResetSent(false)
 				self.emitter.emitAuthFailure(
 					"Failed to send password reset email: \(error.localizedDescription)"
@@ -253,6 +299,7 @@ import UIKit
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] Failed to delete user: \(error.localizedDescription)")
+				self.reportError(Operation.deleteCurrentUser, error)
 				self.emitter.emitUserDeleted(false)
 				self.emitter.emitAuthFailure("Delete failed: \(error.localizedDescription)")
 				return
@@ -261,10 +308,36 @@ import UIKit
 			self.emitter.emitUserDeleted(true)
 		}
 	}
+}
 
-	// -----------------------------------------------------------------------
-	// MARK: Private helpers
-	// -----------------------------------------------------------------------
+// MARK: - Private helpers
+
+extension Authentication {
+
+	// auth_error goes out before a call's own failure signals, so a game that listens to both
+	// has the code by the time the older signals arrive.
+	private func reportError(_ operation: String, code: String, message: String) {
+		emitter.emitAuthError(operation, code: code, message: message)
+	}
+
+	private func reportError(_ operation: String, _ error: Error) {
+		reportError(operation, code: AuthErrorCodes.of(error), message: error.localizedDescription)
+	}
+
+	// Reports the failure on auth_error, then on the call's failure signal with the same message.
+	private func fail(_ operation: String, _ signal: FailureSignal, code: String, message: String) {
+		reportError(operation, code: code, message: message)
+		switch signal {
+		case .auth:
+			emitter.emitAuthFailure(message)
+		case .link:
+			emitter.emitLinkFailure(message)
+		}
+	}
+
+	private func fail(_ operation: String, _ signal: FailureSignal, _ error: Error) {
+		fail(operation, signal, code: AuthErrorCodes.of(error), message: error.localizedDescription)
+	}
 
 	private func authWithGoogle(idToken: String, accessToken: String) {
 		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
@@ -272,12 +345,17 @@ import UIKit
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] signInWithCredential:failure: \(error.localizedDescription)")
-				self.emitter.emitAuthFailure(error.localizedDescription)
+				self.fail(Operation.signInWithGoogle, .auth, error)
 				return
 			}
 			guard let godotUser = self.getCurrentUser() else {
 				NSLog("[\(Self.tag)] Authentication with Google succeeded but user is nil.")
-				self.emitter.emitAuthFailure("Authentication with Google succeeded but user is null.")
+				self.fail(
+					Operation.signInWithGoogle,
+					.auth,
+					code: AuthErrorCodes.unknown,
+					message: "Authentication with Google succeeded but user is null."
+				)
 				return
 			}
 			let uid = result?.user.uid ?? "unknown"
@@ -290,12 +368,22 @@ import UIKit
 		// Google's sheet was open for a while: check the user again.
 		guard let currentUser = auth.currentUser else {
 			NSLog("[\(Self.tag)] No user signed in during linkWithGoogle.")
-			emitter.emitLinkFailure("No user signed in.")
+			fail(
+				Operation.linkAnonymousWithGoogle,
+				.link,
+				code: AuthErrorCodes.noUser,
+				message: "No user signed in."
+			)
 			return
 		}
 		guard currentUser.isAnonymous else {
 			NSLog("[\(Self.tag)] The user is no longer anonymous during linkWithGoogle.")
-			emitter.emitLinkFailure("Current user is not anonymous.")
+			fail(
+				Operation.linkAnonymousWithGoogle,
+				.link,
+				code: AuthErrorCodes.notAnonymous,
+				message: "Current user is not anonymous."
+			)
 			return
 		}
 		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
@@ -303,12 +391,17 @@ import UIKit
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] linkWithCredential:failure: \(error.localizedDescription)")
-				self.emitter.emitLinkFailure(error.localizedDescription)
+				self.fail(Operation.linkAnonymousWithGoogle, .link, error)
 				return
 			}
 			guard let godotUser = self.getCurrentUser() else {
 				NSLog("[\(Self.tag)] linkWithCredential succeeded but user is nil.")
-				self.emitter.emitLinkFailure("Link succeeded but user is null.")
+				self.fail(
+					Operation.linkAnonymousWithGoogle,
+					.link,
+					code: AuthErrorCodes.unknown,
+					message: "Link succeeded but user is null."
+				)
 				return
 			}
 			let uid = result?.user.uid ?? "unknown"
@@ -317,32 +410,49 @@ import UIKit
 		}
 	}
 
-	// Each request carries its own failure signal and continuation, so a link
-	// whose sheet is still open can never turn into a sign-in, or the other way
-	// round.
+	// Each request carries its own operation, failure signal and continuation,
+	// so a link whose sheet is still open can never turn into a sign-in, or the
+	// other way round.
 	private func requestGoogleTokens(
-		onFailure: @escaping (String) -> Void,
+		_ operation: String,
+		_ signal: FailureSignal,
 		onTokens: @escaping (_ idToken: String, _ accessToken: String) -> Void
 	) {
 		guard let viewController else {
 			NSLog("[\(Self.tag)] ViewController not set.")
-			onFailure("Google Sign-In not initialized.")
+			fail(
+				operation,
+				signal,
+				code: AuthErrorCodes.notConfigured,
+				message: "Google Sign-In not initialized."
+			)
 			return
 		}
 		if let problem = googleSignIn.prepareSignIn() {
 			NSLog("[\(Self.tag)] Google Sign-In not configured. \(problem)")
-			onFailure("Google Sign-In not initialized.")
+			fail(
+				operation,
+				signal,
+				code: AuthErrorCodes.notConfigured,
+				message: "Google Sign-In not initialized."
+			)
 			return
 		}
-		googleSignIn.signIn(withPresenting: viewController) { idToken, accessToken, error in
+		googleSignIn.signIn(withPresenting: viewController) { [weak self] idToken, accessToken, error in
+			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] Google sign-in failed: \(error.localizedDescription)")
-				onFailure(error.localizedDescription)
+				self.fail(operation, signal, error)
 				return
 			}
 			guard let idToken else {
 				NSLog("[\(Self.tag)] Google sign-in: missing ID token.")
-				onFailure("Google Sign-In: missing ID token.")
+				self.fail(
+					operation,
+					signal,
+					code: AuthErrorCodes.unknown,
+					message: "Google Sign-In: missing ID token."
+				)
 				return
 			}
 			onTokens(idToken, accessToken)

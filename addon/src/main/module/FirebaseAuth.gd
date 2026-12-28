@@ -14,6 +14,9 @@ signal sign_out_success(success: bool)
 signal password_reset_sent(success: bool)
 signal email_verification_sent(success: bool)
 signal user_deleted(success: bool)
+## Emitted for every failed call, before the call's own failure signals, with a code that is the same on
+## Android and iOS.
+signal auth_error(error: FirebaseAuthError)
 
 
 func _connect_signals() -> void:
@@ -27,6 +30,7 @@ func _connect_signals() -> void:
 	_plugin_singleton.connect(String(password_reset_sent.get_name()), password_reset_sent.emit)
 	_plugin_singleton.connect(String(email_verification_sent.get_name()), email_verification_sent.emit)
 	_plugin_singleton.connect(String(user_deleted.get_name()), user_deleted.emit)
+	_plugin_singleton.connect(String(auth_error.get_name()), _on_auth_error)
 
 
 func create_user(email: String, password: String) -> void:
@@ -94,3 +98,7 @@ func _on_auth_success(user_data: Dictionary) -> void:
 
 func _on_link_with_google_success(user_data: Dictionary) -> void:
 	link_with_google_success.emit(FirebaseUser.new(user_data))
+
+
+func _on_auth_error(error_data: Dictionary) -> void:
+	auth_error.emit(FirebaseAuthError.new(error_data))

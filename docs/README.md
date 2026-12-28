@@ -29,6 +29,7 @@ A Godot plugin that provides a unified GDScript interface for **Firebase** servi
 - **Firebase Authentication** — email/password, Google Sign-In, and anonymous sign-in
 - **User Management** — create accounts, sign in/out, delete users, send verification and password-reset emails
 - **Account Linking** — link anonymous accounts to Google credentials
+- **Authentication Error Codes** — every failed authentication call also reports a `FirebaseAuthError` whose code is the same on Android and iOS
 - **Cloud Firestore** — add, set, get, update, and delete documents; query entire collections; filter, order, limit, and count documents on the server; and subscribe to real-time document change notifications
 - **Typed Firestore Results** — all Firestore responses are wrapped in `FirestoreDocument`, `FirestoreResult`, or `FirestoreError` objects rather than raw dictionaries
 - **Firebase Realtime Database** — set, push, update, read, and remove values at any database path, and track locations for real-time changes
@@ -121,6 +122,7 @@ Add a `Firebase` node to your main scene (or an autoload global scene), then add
 func _ready() -> void:
 	auth.auth_success.connect(_on_auth_success)
 	auth.auth_failure.connect(_on_auth_failure)
+	auth.auth_error.connect(_on_auth_error)
 	auth.sign_out_success.connect(_on_sign_out_success)
 
 	# Check if a user is already signed in
@@ -135,6 +137,12 @@ func _on_auth_success(user: FirebaseUser) -> void:
 
 func _on_auth_failure(error_message: String) -> void:
 	print("Auth failed: %s" % error_message)
+
+# Arrives just before auth_failure, with a code to act on
+func _on_auth_error(error: FirebaseAuthError) -> void:
+	if error.get_code() == FirebaseAuthError.CANCELLED:
+		return # The user closed the account picker: nothing went wrong
+	print("%s failed: %s" % [error.get_operation(), error.get_code()])
 
 func _on_sign_out_success(success: bool) -> void:
 	print("Signed out successfully: %s" % success)
@@ -240,6 +248,7 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | `password_reset_sent` | `success: bool` | Emitted after attempting to send a password-reset email, indicating whether it was sent successfully. |
 | `email_verification_sent` | `success: bool` | Emitted after attempting to send a verification email to the current user, indicating whether it was sent successfully. |
 | `user_deleted` | `success: bool` | Emitted after attempting to delete the current user's account, indicating whether the deletion succeeded. |
+| `auth_error` | `error: FirebaseAuthError` | Emitted for every failed call, just before the call's own failure signals (`auth_failure`, `link_with_google_failure`, or a `false` result), with a code that is the same on Android and iOS. See [FirebaseAuthError](#firebaseautherror). |
 
 ### Firestore Signals
 
@@ -361,6 +370,48 @@ Extends `RefCounted`. Encapsulates the profile data of an authenticated Firebase
 | `set_is_email_verified(a_is_email_verified: bool)` | `void` | Sets the email-verified flag. |
 | `get_is_anonymous()` | `bool` | Returns `true` if the user is signed in anonymously. |
 | `set_is_anonymous(a_is_anonymous: bool)` | `void` | Sets the anonymous flag. |
+
+---
+
+<a name="firebaseautherror"></a>
+
+### <img src="https://raw.githubusercontent.com/godot-mobile-plugins/godot-firebase/main/addon/src/main/icon.png" width="16"> FirebaseAuthError
+Extends `RefCounted`. Describes a failed `FirebaseAuth` call. Carried by the `auth_error` signal, which goes out just before the call's own failure signals.
+
+| Method | Returns | Description |
+| :--- | :---: | :--- |
+| `get_operation()` | `String` | Name of the `FirebaseAuth` method that failed, e.g. `sign_in_with_google`. |
+| `get_code()` | `String` | One of the codes below, the same on Android and iOS. |
+| `get_message()` | `String` | The native error's own text, for logs. Its wording differs between platforms and SDK versions: match on the code instead. |
+| `get_raw_data()` | `Dictionary` | The underlying dictionary (`operation`, `code`, `message`). |
+
+Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` for `cancelled`.
+
+| Code | Meaning |
+| :--- | :--- |
+| `cancelled` | The user closed the account picker. |
+| `no_credential` | The device has no Google account to sign in with (Android only). |
+| `unavailable` | The device can't show the account picker (Android only). |
+| `not_configured` | Google sign-in isn't set up, e.g. the web client ID is missing on Android, or the client ID or its URL scheme on iOS. |
+| `network` | Firebase couldn't be reached. |
+| `too_many_requests` | Firebase blocked the device after too many requests; try again later. |
+| `credential_already_in_use` | The Google account already belongs to another Firebase user. |
+| `email_already_in_use` | Another account uses the email address. |
+| `account_exists_with_different_credential` | An account with the same email address signs in another way. |
+| `requires_recent_login` | The call needs a recent sign-in, e.g. `delete_current_user()`. |
+| `user_mismatch` | The credential belongs to another user. |
+| `operation_not_allowed` | The sign-in provider is turned off in the Firebase console. |
+| `invalid_credential` | The credential is malformed or has expired. With email enumeration protection on, the default for projects created since September 2023, it also stands for a wrong password or an unknown email address. |
+| `invalid_email` | The email address is malformed. |
+| `wrong_password` | The password is wrong (only without email enumeration protection). |
+| `weak_password` | The password is too weak. |
+| `user_disabled` | The account is disabled. |
+| `user_not_found` | No account matches (only without email enumeration protection). |
+| `user_token_expired` | The user's sign-in has expired: sign in again. |
+| `no_user` | The call needs a signed-in user. |
+| `not_anonymous` | Only an anonymous user can be linked. |
+| `already_signed_in` | `sign_in_anonymously()` needs nobody signed in. |
+| `unknown` | Any other failure; the message has the details. |
 
 ---
 
