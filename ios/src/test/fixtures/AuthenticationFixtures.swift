@@ -154,6 +154,7 @@ final class MockAuthUser: AuthUserProviding {
 	var photoURL: URL?
 	var isEmailVerified: Bool
 	var isAnonymous: Bool
+	var providerIDs: [String]
 
 	/// Set before the test calls sendVerificationEmail.
 	var sendEmailVerificationError: Error?
@@ -179,7 +180,8 @@ final class MockAuthUser: AuthUserProviding {
 		email: String? = "test@example.com",
 		photoURL: URL? = nil,
 		isEmailVerified: Bool = true,
-		isAnonymous: Bool = false
+		isAnonymous: Bool = false,
+		providerIDs: [String] = []
 	) {
 		self.uid = uid
 		self.displayName = displayName
@@ -187,6 +189,7 @@ final class MockAuthUser: AuthUserProviding {
 		self.photoURL = photoURL
 		self.isEmailVerified = isEmailVerified
 		self.isAnonymous = isAnonymous
+		self.providerIDs = providerIDs
 	}
 
 	func sendEmailVerification(completion: ((Error?) -> Void)?) {

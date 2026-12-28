@@ -25,6 +25,7 @@ public protocol AuthUserProviding: AnyObject {
 	var photoURL: URL? { get }
 	var isEmailVerified: Bool { get }
 	var isAnonymous: Bool { get }
+	var providerIDs: [String] { get }
 	func sendEmailVerification(completion: ((Error?) -> Void)?)
 	func delete(completion: ((Error?) -> Void)?)
 	func link(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?)
@@ -51,6 +52,7 @@ public final class FirebaseUserWrapper: AuthUserProviding {
 	public var photoURL: URL? { user.photoURL }
 	public var isEmailVerified: Bool { user.isEmailVerified }
 	public var isAnonymous: Bool { user.isAnonymous }
+	public var providerIDs: [String] { user.providerData.map(\.providerID) }
 
 	public func sendEmailVerification(completion: ((Error?) -> Void)?) {
 		user.sendEmailVerification(completion: completion)

@@ -123,6 +123,55 @@ func test_auth_wraps_reauthentication() -> void:
 	assert_eq(__failures, ["Mismatch"])
 
 
+func test_auth_reads_missing_user_fields_as_defaults() -> void:
+	var __auth: FirebaseAuth = FirebaseAuth.new()
+	var __native: Object = _fake_native_plugin(__auth)
+	var __users: Array = []
+	__auth.auth_success.connect(func(a_user): __users.append(a_user))
+	# What Android sends for an anonymous user: null for the fields it doesn't have
+	var __anonymous: Dictionary = {
+		"user_id": "uid-1",
+		"name": null,
+		"email": null,
+		"photo_url": null,
+		"is_email_verified": false,
+		"is_anonymous": true,
+		"provider_ids": PackedStringArray(),
+	}
+	__native.emit_signal(&"auth_success", __anonymous)
+	__auth.free()
+	__native.free()
+
+	assert_eq(__users.size(), 1)
+	var __user: FirebaseUser = __users[0]
+	assert_eq(__user.get_user_id(), "uid-1")
+	assert_eq(__user.get_name(), "")
+	assert_eq(__user.get_email(), "")
+	assert_eq(__user.get_photo_url(), "")
+	assert_true(__user.get_is_anonymous(), "the user is anonymous")
+	assert_eq(__user.get_provider_ids(), PackedStringArray())
+
+
+func test_user_defaults() -> void:
+	var __user := FirebaseUser.new()
+	assert_eq(__user.get_user_id(), "")
+	assert_eq(__user.get_name(), "")
+	assert_eq(__user.get_email(), "")
+	assert_eq(__user.get_photo_url(), "")
+	assert_false(__user.get_is_email_verified(), "a new user's email is not verified")
+	assert_false(__user.get_is_anonymous(), "a new user is not anonymous")
+	assert_eq(__user.get_provider_ids(), PackedStringArray())
+
+
+func test_user_provider_ids() -> void:
+	var __user := FirebaseUser.new({"provider_ids": PackedStringArray(["google.com", "password"])})
+	assert_eq(__user.get_provider_ids(), PackedStringArray(["google.com", "password"]))
+	assert_eq(FirebaseUser.new({"provider_ids": ["google.com"]}).get_provider_ids(), PackedStringArray(["google.com"]))
+	assert_eq(FirebaseUser.new({"provider_ids": null}).get_provider_ids(), PackedStringArray())
+	__user.set_provider_ids(PackedStringArray(["password"]))
+	assert_eq(__user.get_provider_ids(), PackedStringArray(["password"]))
+
+
 func test_auth_error_defaults() -> void:
 	var __error := FirebaseAuthError.new()
 	assert_eq(__error.get_operation(), "")

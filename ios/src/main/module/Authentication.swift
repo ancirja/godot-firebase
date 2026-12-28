@@ -270,7 +270,7 @@ import UIKit
 
 	@objc public func getCurrentUser() -> GodotFirebaseUser? {
 		guard let user = auth.currentUser else { return nil }
-		return GodotFirebaseUser(
+		let godotUser = GodotFirebaseUser(
 			userId: user.uid,
 			name: user.displayName,
 			email: user.email,
@@ -278,6 +278,9 @@ import UIKit
 			isEmailVerified: user.isEmailVerified,
 			isAnonymous: user.isAnonymous
 		)
+		// The SDK lists the providers in no fixed order; sorted, they match on every launch and on Android.
+		godotUser.providerIds = user.providerIDs.sorted()
+		return godotUser
 	}
 
 	// MARK: deleteCurrentUser

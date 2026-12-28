@@ -393,7 +393,7 @@ Paths are relative to the database root and use `/` between segments (e.g. `"pla
 ## <img src="https://raw.githubusercontent.com/godot-mobile-plugins/godot-firebase/main/addon/src/main/icon.png" width="20"> Classes
 
 ### <img src="https://raw.githubusercontent.com/godot-mobile-plugins/godot-firebase/main/addon/src/main/icon.png" width="16"> FirebaseUser
-Extends `RefCounted`. Encapsulates the profile data of an authenticated Firebase user. Instances are returned by `FirebaseAuth.get_current_user()` and carried by the `auth_success`, `link_with_google_success` and `reauthenticate_success` signals.
+Extends `RefCounted`. Encapsulates the profile data of an authenticated Firebase user. Instances are returned by `FirebaseAuth.get_current_user()` and carried by the `auth_success`, `link_with_google_success` and `reauthenticate_success` signals. A value the native plugin didn't send, or sent as `null`, reads as an empty string, `false` or an empty array.
 
 | Method | Returns | Description |
 | :--- | :---: | :--- |
@@ -409,6 +409,8 @@ Extends `RefCounted`. Encapsulates the profile data of an authenticated Firebase
 | `set_is_email_verified(a_is_email_verified: bool)` | `void` | Sets the email-verified flag. |
 | `get_is_anonymous()` | `bool` | Returns `true` if the user is signed in anonymously. |
 | `set_is_anonymous(a_is_anonymous: bool)` | `void` | Sets the anonymous flag. |
+| `get_provider_ids()` | `PackedStringArray` | IDs of the providers the user can sign in with, such as `google.com` or `password`, sorted. Empty for an anonymous user. |
+| `set_provider_ids(a_provider_ids: PackedStringArray)` | `void` | Sets the provider IDs. |
 
 ---
 

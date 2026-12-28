@@ -20,6 +20,7 @@ import io.mockk.clearAllMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
@@ -138,6 +139,20 @@ class AuthenticationTest {
         this["code"] = code
         this["message"] = message
     }
+
+    /** Checks that [signal] went out once, carrying [user]'s data. */
+    private fun verifyUserSignal(
+        signal: String,
+        user: FirebaseUser,
+    ) {
+        val sent = slot<Dictionary>()
+        verify(exactly = 1) { mockPlugin.emitGodotSignal(signal, capture(sent)) }
+        assertEquals(comparable(GodotFirebaseUser(user).getRawData()), comparable(sent.captured))
+    }
+
+    // An array equals only itself, so the provider IDs are compared as a list.
+    private fun comparable(userData: Map<String, Any?>): Map<String, Any?> =
+        userData.mapValues { (_, value) -> (value as? Array<*>)?.toList() ?: value }
 
     /** Checks that exactly one auth_error went out, with [error], before [failureSignal] with [message]. */
     private fun verifyReported(
@@ -793,11 +808,10 @@ class AuthenticationTest {
 
             authentication.reauthenticateWithGoogle()
 
-            val userData = GodotFirebaseUser(user).getRawData()
             assertEquals(listOf("fake-web-client-id"), googleIdTokens.requestedWebClientIds)
             verify { GoogleAuthProvider.getCredential("google-id-token", null) }
             verify { user.reauthenticate(mockGoogleCredential) }
-            verify { mockPlugin.emitGodotSignal("reauthenticate_success", userData) }
+            verifyUserSignal("reauthenticate_success", user)
             verify(exactly = 0) { mockPlugin.emitGodotSignal("auth_success", any()) }
         }
 

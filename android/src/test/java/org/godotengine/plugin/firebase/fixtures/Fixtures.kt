@@ -11,6 +11,7 @@ import com.google.android.gms.tasks.OnSuccessListener
 import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.UserInfo
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -46,6 +47,7 @@ object Fixtures {
         photoUrl: Uri? = null,
         isEmailVerified: Boolean = true,
         isAnonymous: Boolean = false,
+        providerIds: List<String> = listOf("firebase", "password"),
     ): FirebaseUser =
         mockk<FirebaseUser>().also { user ->
             every { user.uid } returns uid
@@ -54,7 +56,14 @@ object Fixtures {
             every { user.photoUrl } returns photoUrl
             every { user.isEmailVerified } returns isEmailVerified
             every { user.isAnonymous } returns isAnonymous
+            every { user.providerData } returns providerIds.map { mockUserInfo(it) }
         }
+
+    /**
+     * Returns a mocked [UserInfo], an entry of [FirebaseUser.getProviderData].
+     */
+    fun mockUserInfo(providerId: String): UserInfo =
+        mockk<UserInfo>().also { every { it.providerId } returns providerId }
 
     /**
      * Returns a mocked anonymous [FirebaseUser] (no email, no display name).
@@ -66,6 +75,7 @@ object Fixtures {
             email = null,
             isEmailVerified = false,
             isAnonymous = true,
+            providerIds = listOf("firebase"),
         )
 
     /**
