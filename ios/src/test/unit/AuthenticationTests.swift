@@ -529,15 +529,6 @@ final class AuthenticationTests: XCTestCase {
 		)
 	}
 
-	func test_sendVerificationEmail_isNoOp_whenNoUserSignedIn() {
-		auth.currentUser = nil
-
-		sut.sendVerificationEmail()
-
-		XCTAssertTrue(emitter.emailVerificationSentValues.isEmpty)
-		XCTAssertTrue(emitter.authFailureErrors.isEmpty)
-	}
-
 	// -----------------------------------------------------------------------
 	// MARK: sendPasswordResetEmail
 	// -----------------------------------------------------------------------
@@ -582,15 +573,6 @@ final class AuthenticationTests: XCTestCase {
 
 		XCTAssertEqual(emitter.userDeletedValues.first, false)
 		XCTAssertTrue(emitter.authFailureErrors.first?.hasPrefix("Delete failed:") ?? false)
-	}
-
-	func test_deleteCurrentUser_isNoOp_whenNoUserSignedIn() {
-		auth.currentUser = nil
-
-		sut.deleteCurrentUser()
-
-		XCTAssertTrue(emitter.userDeletedValues.isEmpty)
-		XCTAssertTrue(emitter.authFailureErrors.isEmpty)
 	}
 }
 

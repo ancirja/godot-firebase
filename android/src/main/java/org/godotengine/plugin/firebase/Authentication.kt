@@ -291,12 +291,20 @@ class Authentication(
 
     fun sendVerificationEmail() {
         Log.d(TAG, "Sending verification email to user.")
-        auth.currentUser
-            ?.sendEmailVerification()
-            ?.addOnSuccessListener {
+        val currentUser = auth.currentUser
+        if (currentUser == null) {
+            Log.e(TAG, "No user signed in.")
+            reportError(OPERATION_SEND_VERIFICATION_EMAIL, AuthErrorCodes.NO_USER, "No user signed in.")
+            plugin.emitGodotSignal(SIGNAL_EMAIL_VERIFICATION_SENT, false)
+            plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Failed to send verification email: No user signed in.")
+            return
+        }
+        currentUser
+            .sendEmailVerification()
+            .addOnSuccessListener {
                 Log.d(TAG, "Verification email sent.")
                 plugin.emitGodotSignal(SIGNAL_EMAIL_VERIFICATION_SENT, true)
-            }?.addOnFailureListener { e ->
+            }.addOnFailureListener { e ->
                 Log.e(TAG, "Failed to send verification email", e)
                 reportError(OPERATION_SEND_VERIFICATION_EMAIL, e)
                 plugin.emitGodotSignal(SIGNAL_EMAIL_VERIFICATION_SENT, false)
@@ -327,12 +335,20 @@ class Authentication(
 
     fun deleteCurrentUser() {
         Log.d(TAG, "Deleting current user.")
-        auth.currentUser
-            ?.delete()
-            ?.addOnSuccessListener {
+        val currentUser = auth.currentUser
+        if (currentUser == null) {
+            Log.e(TAG, "No user signed in.")
+            reportError(OPERATION_DELETE_CURRENT_USER, AuthErrorCodes.NO_USER, "No user signed in.")
+            plugin.emitGodotSignal(SIGNAL_USER_DELETED, false)
+            plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Delete failed: No user signed in.")
+            return
+        }
+        currentUser
+            .delete()
+            .addOnSuccessListener {
                 Log.d(TAG, "User deleted.")
                 plugin.emitGodotSignal(SIGNAL_USER_DELETED, true)
-            }?.addOnFailureListener { e ->
+            }.addOnFailureListener { e ->
                 Log.e(TAG, "Failed to delete user", e)
                 reportError(OPERATION_DELETE_CURRENT_USER, e)
                 plugin.emitGodotSignal(SIGNAL_USER_DELETED, false)

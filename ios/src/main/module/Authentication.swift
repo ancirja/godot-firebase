@@ -230,7 +230,13 @@ import UIKit
 	// MARK: sendVerificationEmail
 
 	@objc public func sendVerificationEmail() {
-		guard let currentUser = auth.currentUser else { return }
+		guard let currentUser = auth.currentUser else {
+			NSLog("[\(Self.tag)] No user signed in.")
+			reportError(Operation.sendVerificationEmail, code: AuthErrorCodes.noUser, message: "No user signed in.")
+			emitter.emitEmailVerificationSent(false)
+			emitter.emitAuthFailure("Failed to send verification email: No user signed in.")
+			return
+		}
 		currentUser.sendEmailVerification { [weak self] error in
 			guard let self else { return }
 			if let error {
@@ -286,7 +292,13 @@ import UIKit
 	// MARK: deleteCurrentUser
 
 	@objc public func deleteCurrentUser() {
-		guard let currentUser = auth.currentUser else { return }
+		guard let currentUser = auth.currentUser else {
+			NSLog("[\(Self.tag)] No user signed in.")
+			reportError(Operation.deleteCurrentUser, code: AuthErrorCodes.noUser, message: "No user signed in.")
+			emitter.emitUserDeleted(false)
+			emitter.emitAuthFailure("Delete failed: No user signed in.")
+			return
+		}
 		currentUser.delete { [weak self] error in
 			guard let self else { return }
 			if let error {

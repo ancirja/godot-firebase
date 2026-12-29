@@ -525,13 +525,21 @@ class AuthenticationTest {
         }
 
         @Test
-        @DisplayName("does nothing when no user is signed in")
-        fun `no-op when signed out`() {
+        @DisplayName("reports no_user before email_verification_sent and auth_failure when nobody is signed in")
+        fun `fails when signed out`() {
             signOutState()
 
             authentication.sendVerificationEmail()
 
-            verify(exactly = 0) { mockPlugin.emitGodotSignal(any(), any()) }
+            verify(exactly = 3) { mockPlugin.emitGodotSignal(any(), any()) }
+            verifyOrder {
+                mockPlugin.emitGodotSignal(
+                    "auth_error",
+                    authError("send_verification_email", "no_user", "No user signed in."),
+                )
+                mockPlugin.emitGodotSignal("email_verification_sent", false)
+                mockPlugin.emitGodotSignal("auth_failure", "Failed to send verification email: No user signed in.")
+            }
         }
     }
 
@@ -613,13 +621,21 @@ class AuthenticationTest {
         }
 
         @Test
-        @DisplayName("does nothing when no user is signed in")
-        fun `no-op when signed out`() {
+        @DisplayName("reports no_user before user_deleted and auth_failure when nobody is signed in")
+        fun `fails when signed out`() {
             signOutState()
 
             authentication.deleteCurrentUser()
 
-            verify(exactly = 0) { mockPlugin.emitGodotSignal(any(), any()) }
+            verify(exactly = 3) { mockPlugin.emitGodotSignal(any(), any()) }
+            verifyOrder {
+                mockPlugin.emitGodotSignal(
+                    "auth_error",
+                    authError("delete_current_user", "no_user", "No user signed in."),
+                )
+                mockPlugin.emitGodotSignal("user_deleted", false)
+                mockPlugin.emitGodotSignal("auth_failure", "Delete failed: No user signed in.")
+            }
         }
     }
 

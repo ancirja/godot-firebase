@@ -432,3 +432,38 @@ extension AuthErrorTests {
 		XCTAssertTrue(otherUser.linkCredentials.isEmpty, file: file, line: line)
 	}
 }
+
+// MARK: - Account calls without a user
+
+extension AuthErrorTests {
+
+	func test_sendVerificationEmail_reportsNoUser_beforeItsOwnSignals() {
+		auth.currentUser = nil
+
+		sut.sendVerificationEmail()
+
+		assertReported(
+			"send_verification_email",
+			code: "no_user",
+			message: "No user signed in.",
+			then: ["email_verification_sent", "auth_failure"]
+		)
+		XCTAssertEqual(emitter.emailVerificationSentValues, [false])
+		XCTAssertEqual(emitter.authFailureErrors, ["Failed to send verification email: No user signed in."])
+	}
+
+	func test_deleteCurrentUser_reportsNoUser_beforeItsOwnSignals() {
+		auth.currentUser = nil
+
+		sut.deleteCurrentUser()
+
+		assertReported(
+			"delete_current_user",
+			code: "no_user",
+			message: "No user signed in.",
+			then: ["user_deleted", "auth_failure"]
+		)
+		XCTAssertEqual(emitter.userDeletedValues, [false])
+		XCTAssertEqual(emitter.authFailureErrors, ["Delete failed: No user signed in."])
+	}
+}
