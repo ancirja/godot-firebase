@@ -37,6 +37,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 /**
  * Unit-tests for [Authentication].
@@ -714,9 +716,10 @@ class AuthenticationTest {
         @Test
         @DisplayName("emits link_with_google_failure when the user stopped being anonymous while the picker was open")
         fun `rechecks the user once an account is chosen`() {
-            signInAs(Fixtures.mockAnonymousFirebaseUser())
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            signInAs(anonymousUser)
             authentication.linkAnonymousWithGoogle()
-            val signedInUser = Fixtures.mockFirebaseUser()
+            val signedInUser = Fixtures.mockFirebaseUser(uid = anonymousUser.uid)
             signInAs(signedInUser)
 
             googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
@@ -880,6 +883,28 @@ class AuthenticationTest {
                 "No user signed in.",
             )
             verify(exactly = 0) { user.reauthenticate(any()) }
+        }
+
+        @Test
+        @DisplayName("reports another user signed in while the picker was open as user_mismatch")
+        fun `reauthenticates only the user who asked`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            authentication.reauthenticateWithGoogle()
+            val otherUser = Fixtures.mockFirebaseUser(uid = "uid-other")
+            every { otherUser.reauthenticate(any()) } returns Fixtures.successTask<Void?>(null)
+            signInAs(otherUser)
+
+            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+
+            val message = "The signed-in user changed while the account picker was open."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+            verify(exactly = 0) { user.reauthenticate(any()) }
+            verify(exactly = 0) { otherUser.reauthenticate(any()) }
         }
     }
 
@@ -1264,9 +1289,10 @@ class AuthenticationTest {
         @Test
         @DisplayName("reports a user who stopped being anonymous while the picker was open as not_anonymous")
         fun `reports the recheck after the picker`() {
-            signInAs(Fixtures.mockAnonymousFirebaseUser())
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            signInAs(anonymousUser)
             authentication.linkAnonymousWithGoogle()
-            signInAs(Fixtures.mockFirebaseUser())
+            signInAs(Fixtures.mockFirebaseUser(uid = anonymousUser.uid))
 
             googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
 
@@ -1275,6 +1301,30 @@ class AuthenticationTest {
                 "link_with_google_failure",
                 "Current user is not anonymous.",
             )
+        }
+
+        @ParameterizedTest(name = "anonymous: {0}")
+        @ValueSource(booleans = [true, false])
+        @DisplayName("reports another user signed in while the picker was open as user_mismatch and links nobody")
+        fun `links only the user who asked`(otherIsAnonymous: Boolean) {
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            signInAs(anonymousUser)
+            authentication.linkAnonymousWithGoogle()
+            val otherUser = Fixtures.mockFirebaseUser(uid = "uid-other", isAnonymous = otherIsAnonymous)
+            every { otherUser.linkWithCredential(any()) } returns
+                Fixtures.successTask(Fixtures.mockAuthResult(otherUser))
+            signInAs(otherUser)
+
+            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+
+            val message = "The signed-in user changed while the account picker was open."
+            verifyReported(
+                authError("link_anonymous_with_google", "user_mismatch", message),
+                "link_with_google_failure",
+                message,
+            )
+            verify(exactly = 0) { anonymousUser.linkWithCredential(any()) }
+            verify(exactly = 0) { otherUser.linkWithCredential(any()) }
         }
 
         @Test

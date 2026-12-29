@@ -92,6 +92,23 @@ final class ReauthenticationTests: XCTestCase {
 		XCTAssertTrue(user.reauthenticateCredentials.isEmpty)
 	}
 
+	func test_reportsUserMismatch_whenAnotherUserSignedInWhileTheSheetWasOpen() throws {
+		googleSignIn.holdsCompletions = true
+		sut.reauthenticateWithGoogle()
+		let otherUser = Fixtures.makeVerifiedUser(uid: "uid-other")
+		auth.currentUser = otherUser
+
+		let completion = try XCTUnwrap(googleSignIn.pendingCompletions.first)
+		completion("valid-token", "access-token", nil)
+
+		assertFailed(
+			code: "user_mismatch",
+			message: "The signed-in user changed while the account picker was open."
+		)
+		XCTAssertTrue(user.reauthenticateCredentials.isEmpty)
+		XCTAssertTrue(otherUser.reauthenticateCredentials.isEmpty)
+	}
+
 	// -----------------------------------------------------------------------
 	// MARK: Helpers
 	// -----------------------------------------------------------------------

@@ -44,9 +44,10 @@ extension Authentication {
 			)
 			return
 		}
-		NSLog("[\(Self.tag)] Linking anonymous user (uid=\(currentUser.uid)) with Google.")
+		let uid = currentUser.uid
+		NSLog("[\(Self.tag)] Linking anonymous user (uid=\(uid)) with Google.")
 		requestGoogleTokens(Operation.linkAnonymousWithGoogle, .link) { [weak self] idToken, accessToken in
-			self?.linkWithGoogle(idToken: idToken, accessToken: accessToken, generation: generation)
+			self?.linkWithGoogle(idToken: idToken, accessToken: accessToken, uid: uid, generation: generation)
 		}
 	}
 
@@ -54,7 +55,7 @@ extension Authentication {
 
 	@objc public func reauthenticateWithGoogle() {
 		pendingCredential.drop()
-		guard auth.currentUser != nil else {
+		guard let uid = auth.currentUser?.uid else {
 			NSLog("[\(Self.tag)] No user signed in.")
 			fail(
 				Operation.reauthenticateWithGoogle,
@@ -66,7 +67,7 @@ extension Authentication {
 		}
 		NSLog("[\(Self.tag)] Re-authenticating with Google.")
 		requestGoogleTokens(Operation.reauthenticateWithGoogle, .reauthenticate) { [weak self] idToken, accessToken in
-			self?.reauthenticate(idToken: idToken, accessToken: accessToken)
+			self?.reauthenticate(idToken: idToken, accessToken: accessToken, uid: uid)
 		}
 	}
 
@@ -123,16 +124,30 @@ extension Authentication {
 		}
 	}
 
-	private func reauthenticate(idToken: String, accessToken: String) {
-		// Google's sheet was open for a while: check the user again.
+	// The user with this uid, checked again because Google's sheet was open for a while. Reports the
+	// failure and returns nil when they signed out or another user signed in meanwhile: the chosen
+	// Google account must reach only the user who asked for it.
+	private func userAfterPicker(_ uid: String, _ operation: String, _ signal: FailureSignal) -> AuthUserProviding? {
 		guard let currentUser = auth.currentUser else {
-			NSLog("[\(Self.tag)] No user signed in during reauthenticate.")
+			NSLog("[\(Self.tag)] The user signed out while Google's sheet was open.")
+			fail(operation, signal, code: AuthErrorCodes.noUser, message: "No user signed in.")
+			return nil
+		}
+		guard currentUser.uid == uid else {
+			NSLog("[\(Self.tag)] Another user signed in while Google's sheet was open.")
 			fail(
-				Operation.reauthenticateWithGoogle,
-				.reauthenticate,
-				code: AuthErrorCodes.noUser,
-				message: "No user signed in."
+				operation,
+				signal,
+				code: AuthErrorCodes.userMismatch,
+				message: "The signed-in user changed while the account picker was open."
 			)
+			return nil
+		}
+		return currentUser
+	}
+
+	private func reauthenticate(idToken: String, accessToken: String, uid: String) {
+		guard let currentUser = userAfterPicker(uid, Operation.reauthenticateWithGoogle, .reauthenticate) else {
 			return
 		}
 		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
@@ -159,18 +174,8 @@ extension Authentication {
 		}
 	}
 
-	private func linkWithGoogle(idToken: String, accessToken: String, generation: Int) {
-		// Google's sheet was open for a while: check the user again.
-		guard let currentUser = auth.currentUser else {
-			NSLog("[\(Self.tag)] No user signed in during linkWithGoogle.")
-			fail(
-				Operation.linkAnonymousWithGoogle,
-				.link,
-				code: AuthErrorCodes.noUser,
-				message: "No user signed in."
-			)
-			return
-		}
+	private func linkWithGoogle(idToken: String, accessToken: String, uid: String, generation: Int) {
+		guard let currentUser = userAfterPicker(uid, Operation.linkAnonymousWithGoogle, .link) else { return }
 		guard currentUser.isAnonymous else {
 			NSLog("[\(Self.tag)] The user is no longer anonymous during linkWithGoogle.")
 			fail(

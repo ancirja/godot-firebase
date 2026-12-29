@@ -10,6 +10,7 @@ import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import org.godotengine.godot.Dictionary
@@ -138,15 +139,17 @@ class Authentication(
             )
             return
         }
+        val uid = currentUser.uid
         requestGoogleIdToken(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) { idToken ->
-            linkWithGoogle(idToken, generation)
+            linkWithGoogle(idToken, uid, generation)
         }
     }
 
     fun reauthenticateWithGoogle() {
         Log.d(TAG, "Re-authenticating with Google.")
         pendingCredential.drop()
-        if (auth.currentUser == null) {
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
             Log.e(TAG, "No user signed in.")
             fail(
                 OPERATION_REAUTHENTICATE_WITH_GOOGLE,
@@ -157,7 +160,7 @@ class Authentication(
             return
         }
         requestGoogleIdToken(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) { idToken ->
-            reauthenticate(idToken)
+            reauthenticate(idToken, uid)
         }
     }
 
@@ -432,19 +435,39 @@ class Authentication(
             }
     }
 
-    private fun reauthenticate(idToken: String) {
-        // The account picker was open for a while: check the user again.
+    // The user with this uid, checked again because the account picker was open for a while. Reports
+    // the failure and returns null when they signed out or another user signed in meanwhile: the
+    // chosen Google account must reach only the user who asked for it.
+    private fun userAfterPicker(
+        uid: String,
+        operation: String,
+        failureSignal: String,
+    ): FirebaseUser? {
         val currentUser = auth.currentUser
         if (currentUser == null) {
-            Log.e(TAG, "No user signed in during reauthenticate.")
-            fail(
-                OPERATION_REAUTHENTICATE_WITH_GOOGLE,
-                SIGNAL_REAUTHENTICATE_FAILURE,
-                AuthErrorCodes.NO_USER,
-                "No user signed in.",
-            )
-            return
+            Log.e(TAG, "The user signed out while the account picker was open.")
+            fail(operation, failureSignal, AuthErrorCodes.NO_USER, "No user signed in.")
+            return null
         }
+        if (currentUser.uid != uid) {
+            Log.e(TAG, "Another user signed in while the account picker was open.")
+            fail(
+                operation,
+                failureSignal,
+                AuthErrorCodes.USER_MISMATCH,
+                "The signed-in user changed while the account picker was open.",
+            )
+            return null
+        }
+        return currentUser
+    }
+
+    private fun reauthenticate(
+        idToken: String,
+        uid: String,
+    ) {
+        val currentUser =
+            userAfterPicker(uid, OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) ?: return
         currentUser
             .reauthenticate(GoogleAuthProvider.getCredential(idToken, null))
             .addOnSuccessListener {
@@ -470,20 +493,10 @@ class Authentication(
 
     private fun linkWithGoogle(
         idToken: String,
+        uid: String,
         generation: Int,
     ) {
-        // The account picker was open for a while: check the user again.
-        val currentUser = auth.currentUser
-        if (currentUser == null) {
-            Log.e(TAG, "No user signed in during linkWithGoogle.")
-            fail(
-                OPERATION_LINK_ANONYMOUS_WITH_GOOGLE,
-                SIGNAL_LINK_FAILURE,
-                AuthErrorCodes.NO_USER,
-                "No user signed in.",
-            )
-            return
-        }
+        val currentUser = userAfterPicker(uid, OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) ?: return
         if (!currentUser.isAnonymous) {
             Log.e(TAG, "The user is no longer anonymous during linkWithGoogle.")
             fail(

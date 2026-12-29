@@ -440,7 +440,7 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 | `email_already_in_use` | Another account uses the email address. |
 | `account_exists_with_different_credential` | An account with the same email address signs in another way. |
 | `requires_recent_login` | The call needs a recent sign-in, e.g. `delete_current_user()`. |
-| `user_mismatch` | The credential belongs to another user, e.g. `reauthenticate_with_google()` with another Google account. |
+| `user_mismatch` | The credential belongs to another user, e.g. `reauthenticate_with_google()` with another Google account, or another user signed in while the account picker was open. |
 | `operation_not_allowed` | The sign-in provider is turned off in the Firebase console. |
 | `invalid_credential` | The credential is malformed or has expired. With email enumeration protection on, the default for projects created since September 2023, it also stands for a wrong password or an unknown email address. |
 | `invalid_email` | The email address is malformed. |

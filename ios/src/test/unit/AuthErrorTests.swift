@@ -222,10 +222,11 @@ final class AuthErrorTests: XCTestCase {
 	}
 
 	func test_linkAnonymousWithGoogle_reportsNotAnonymous_whenTheUserSignsInDuringThePicker() {
-		auth.currentUser = Fixtures.makeAnonymousUser()
+		let anonUser = Fixtures.makeAnonymousUser()
+		auth.currentUser = anonUser
 		googleSignIn.holdsCompletions = true
 		sut.linkAnonymousWithGoogle()
-		auth.currentUser = Fixtures.makeVerifiedUser()
+		auth.currentUser = Fixtures.makeVerifiedUser(uid: anonUser.uid)
 
 		googleSignIn.pendingCompletions[0]("valid-token", "access-token", nil)
 
@@ -389,5 +390,45 @@ final class AuthErrorTests: XCTestCase {
 		assertReported(operation, code: code, message: message, then: [signal.rawValue], file: file, line: line)
 		let failures = signal == .auth ? emitter.authFailureErrors : emitter.linkFailureErrors
 		XCTAssertEqual(failures, [message], file: file, line: line)
+	}
+}
+
+// MARK: - Another user after the sheet
+
+extension AuthErrorTests {
+
+	func test_linkAnonymousWithGoogle_reportsUserMismatch_whenAnotherAnonymousUserSignsInDuringThePicker() {
+		assertLinksNobody(onceSignedInAs: Fixtures.makeAnonymousUser(uid: "uid-anon-other"))
+	}
+
+	func test_linkAnonymousWithGoogle_reportsUserMismatch_whenAnotherAccountSignsInDuringThePicker() {
+		assertLinksNobody(onceSignedInAs: Fixtures.makeVerifiedUser())
+	}
+
+	/// Checks that a link reports user_mismatch and links neither user when
+	/// `otherUser` signs in while the sheet is open.
+	private func assertLinksNobody(
+		onceSignedInAs otherUser: MockAuthUser,
+		file: StaticString = #filePath,
+		line: UInt = #line
+	) {
+		let anonUser = Fixtures.makeAnonymousUser()
+		auth.currentUser = anonUser
+		googleSignIn.holdsCompletions = true
+		sut.linkAnonymousWithGoogle()
+		auth.currentUser = otherUser
+
+		googleSignIn.pendingCompletions[0]("valid-token", "access-token", nil)
+
+		assertFailed(
+			"link_anonymous_with_google",
+			code: "user_mismatch",
+			message: "The signed-in user changed while the account picker was open.",
+			on: .link,
+			file: file,
+			line: line
+		)
+		XCTAssertTrue(anonUser.linkCredentials.isEmpty, file: file, line: line)
+		XCTAssertTrue(otherUser.linkCredentials.isEmpty, file: file, line: line)
 	}
 }

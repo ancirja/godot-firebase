@@ -200,7 +200,7 @@ final class MockAuthUser: AuthUserProviding {
 		completion?(deleteError)
 	}
 
-	/// Called by Authentication.linkWithGoogle(idToken:accessToken:generation:).
+	/// Called by Authentication.linkWithGoogle(idToken:accessToken:uid:generation:).
 	/// Authentication ignores the AuthDataResult and calls getCurrentUser()
 	/// immediately after, so we always pass nil for the result object.
 	///

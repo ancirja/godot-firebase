@@ -27,6 +27,7 @@ const EMAIL_ALREADY_IN_USE := "email_already_in_use"
 const ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL := "account_exists_with_different_credential"
 ## The call needs a recent sign-in, e.g. deleting the user.
 const REQUIRES_RECENT_LOGIN := "requires_recent_login"
+## The credential belongs to another user, or another user signed in while the account picker was open.
 const USER_MISMATCH := "user_mismatch"
 ## The sign-in provider is turned off in the Firebase console.
 const OPERATION_NOT_ALLOWED := "operation_not_allowed"

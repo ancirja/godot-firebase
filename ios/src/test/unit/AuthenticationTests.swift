@@ -312,7 +312,7 @@ final class AuthenticationTests: XCTestCase {
 	// The link flow is:
 	//   linkAnonymousWithGoogle()
 	//     → requestGoogleTokens(_:_:onTokens:)       (MockGoogleSignIn fires sync)
-	//     → linkWithGoogle(idToken:accessToken:generation:)
+	//     → linkWithGoogle(idToken:accessToken:uid:generation:)
 	//     → auth.currentUser.link(with:completion:)  (MockAuthUser.link fires sync)
 	//     → getCurrentUser()                         (reads auth.currentUser)
 	//
@@ -424,10 +424,11 @@ final class AuthenticationTests: XCTestCase {
 	}
 
 	func test_linkAnonymousWithGoogle_rechecksTheUser_onceAnAccountIsChosen() {
-		auth.currentUser = Fixtures.makeAnonymousUser()
+		let anonUser = Fixtures.makeAnonymousUser()
+		auth.currentUser = anonUser
 		googleSignIn.holdsCompletions = true
 		sut.linkAnonymousWithGoogle()
-		let signedInUser = Fixtures.makeVerifiedUser()
+		let signedInUser = Fixtures.makeVerifiedUser(uid: anonUser.uid)
 		var linkedSignedInUser = false
 		signedInUser.onLinkCallback = { linkedSignedInUser = true }
 		auth.currentUser = signedInUser
