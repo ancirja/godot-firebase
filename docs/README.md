@@ -350,7 +350,7 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | `add_document(document: FirestoreDocument)` | `void` | Adds a new document to the specified collection, letting Firestore auto-generate its ID. Emits `document_written` or `document_write_failed`. |
 | `set_document(document: FirestoreDocument)` | `void` | Writes a document at the specified collection/document-ID path, overwriting any existing data. Emits `document_written` or `document_write_failed`. |
 | `set_document_with_merge(document: FirestoreDocument)` | `void` | Writes a document with merge enabled — existing fields not present in `document` are preserved. Emits `document_written` or `document_write_failed`. |
-| `get_document(collection: String, document_id: String)` | `void` | Fetches a single document by collection and ID. Emits `document_query_completed` or `document_query_failed`. |
+| `get_document(collection: String, document_id: String)` | `void` | Fetches a single document by collection and ID. Emits `document_query_completed` or `document_query_failed`. While the device is offline, it returns the copy kept on the device if there is one; see `FirestoreDocument.is_from_cache()`. |
 | `get_collection(collection: String)` | `void` | Fetches all documents in the specified collection. Emits `collection_query_completed` or `collection_query_failed`. |
 | `run_query(request_id: String, collection: String, query: Dictionary = {})` | `void` | Fetches the documents that match `query` (see [Query format](#query-format)). Emits `query_completed` or `query_failed` with the same `request_id`. |
 | `run_count(request_id: String, collection: String, query: Dictionary = {})` | `void` | Counts the documents that match `query` on the server without downloading them. Firestore bills one document read per batch of up to 1,000 matches. Emits `count_completed` or `query_failed` with the same `request_id`. |
@@ -470,6 +470,10 @@ Extends `RefCounted`. Represents a single Firestore document — its collection 
 | `set_value(key: String, value: Variant)` | `FirestoreDocument` | Stores `value` under `key` in the document's data map. Returns `self` for chaining. |
 | `get_data()` | `Dictionary` | Returns the full key/value data dictionary for this document. |
 | `set_data(a_data: Dictionary)` | `FirestoreDocument` | Replaces the document's data with the provided dictionary. Returns `self` for chaining. |
+| `is_from_cache()` | `bool` | Returns `true` if the fields came from the copy kept on the device instead of the server. |
+| `has_pending_writes()` | `bool` | Returns `true` if the fields include writes from this device that the server has not confirmed yet. |
+
+> **Note:** Firestore keeps a copy of the documents it reads on the device, and answers from it when it can't reach the server. Only the documents of `document_query_completed` and `document_changed` tell where they came from; both methods return `false` for any other document. `document_changed` is not emitted again when the server only confirms the fields it already carried, so a tracked document can go on saying that it came from the cache.
 
 ---
 

@@ -65,15 +65,13 @@ final class LiveFirestoreBackend: FirestoreBackend {
 	func getDocument(
 		collection: String,
 		documentId: String,
-		completion: @escaping ([String: Any]?, Error?) -> Void
+		completion: @escaping (FirestoreSnapshot?, Error?) -> Void
 	) {
 		db.collection(collection).document(documentId).getDocument { snapshot, error in
 			if let error {
 				completion(nil, error)
-			} else if let snapshot, snapshot.exists, let data = snapshot.data() {
-				completion(data, nil)
 			} else {
-				completion(nil, nil)    // document does not exist
+				completion(LiveFirestoreBackend.read(snapshot), nil)
 			}
 		}
 	}
@@ -126,16 +124,14 @@ final class LiveFirestoreBackend: FirestoreBackend {
 	func addSnapshotListener(
 		collection: String,
 		documentId: String,
-		onChange: @escaping ([String: Any]?, Error?) -> Void
+		onChange: @escaping (FirestoreSnapshot?, Error?) -> Void
 	) -> ListenerToken {
 		let registration = db.collection(collection).document(documentId)
 			.addSnapshotListener { snapshot, error in
 				if let error {
 					onChange(nil, error)
-				} else if let snapshot, snapshot.exists, let data = snapshot.data() {
-					onChange(data, nil)
 				} else {
-					onChange(nil, nil)   // deletion / non-existence
+					onChange(LiveFirestoreBackend.read(snapshot), nil)
 				}
 			}
 
@@ -160,6 +156,16 @@ final class LiveFirestoreBackend: FirestoreBackend {
 	// MARK: - Private
 
 	private static var registrationKey: UInt8 = 0
+
+	/// The document `snapshot` holds, or nil when it does not exist.
+	private static func read(_ snapshot: DocumentSnapshot?) -> FirestoreSnapshot? {
+		guard let snapshot, snapshot.exists, let data = snapshot.data() else { return nil }
+		return FirestoreSnapshot(
+			data: data,
+			isFromCache: snapshot.metadata.isFromCache,
+			hasPendingWrites: snapshot.metadata.hasPendingWrites
+		)
+	}
 
 	// `spec` was validated by `FirestoreQuerySpec.parse`, so none of these
 	// calls raises.

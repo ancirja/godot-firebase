@@ -221,7 +221,7 @@ class Firestore(
                     Log.d(TAG, "Document $documentId retrieved successfully")
                     plugin.emitGodotSignal(
                         SIGNAL_DOCUMENT_QUERY_COMPLETED,
-                        FirestoreDocument(documentSnapshot).getRawData(),
+                        FirestoreDocument(documentSnapshot).withMetadata(documentSnapshot.metadata).getRawData(),
                     )
                 } else {
                     Log.e(TAG, "Document $documentId does not exist")
@@ -306,7 +306,7 @@ class Firestore(
                     Log.d(TAG, "Document '$documentPath' changed")
                     plugin.emitGodotSignal(
                         SIGNAL_DOCUMENT_CHANGED,
-                        FirestoreDocument(collection, documentId, dict).getRawData(),
+                        FirestoreDocument(collection, documentId, dict).withMetadata(snapshot.metadata).getRawData(),
                     )
                 }
             }

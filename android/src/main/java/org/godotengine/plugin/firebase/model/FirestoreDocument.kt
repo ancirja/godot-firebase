@@ -4,6 +4,7 @@
 package org.godotengine.plugin.firebase.model
 
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.SnapshotMetadata
 import org.godotengine.godot.Dictionary
 
 class FirestoreDocument(
@@ -13,6 +14,8 @@ class FirestoreDocument(
         const val COLLECTION_PROPERTY = "collection"
         const val DOCUMENT_ID_PROPERTY = "document_id"
         const val DOCUMENT_DATA_PROPERTY = "document_data"
+        const val IS_FROM_CACHE_PROPERTY = "is_from_cache"
+        const val HAS_PENDING_WRITES_PROPERTY = "has_pending_writes"
     }
 
     constructor(
@@ -57,6 +60,16 @@ class FirestoreDocument(
         set(value) {
             rawData[DOCUMENT_DATA_PROPERTY] = value
         }
+
+    /**
+     * Notes where the fields came from. Only the reads of a single document call it, so the
+     * documents of a [FirestoreResult] don't carry the two values, as on iOS.
+     */
+    fun withMetadata(metadata: SnapshotMetadata): FirestoreDocument {
+        rawData[IS_FROM_CACHE_PROPERTY] = metadata.isFromCache
+        rawData[HAS_PENDING_WRITES_PROPERTY] = metadata.hasPendingWrites()
+        return this
+    }
 
     fun getRawData(): Dictionary = rawData
 }

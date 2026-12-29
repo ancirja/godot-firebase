@@ -117,6 +117,20 @@ extension FirestoreTests {
 		XCTAssertEqual(data["score"] as? Int, 100)
 	}
 
+	func test_getDocument_emittedDocument_tellsWhereItsDataCameFrom() {
+		backend.documentData = ["name": "Alice"]
+
+		for (isFromCache, hasPendingWrites) in [(true, false), (false, true), (false, false)] {
+			backend.isFromCache = isFromCache
+			backend.hasPendingWrites = hasPendingWrites
+
+			sut.getDocument(FirestoreFixtures.defaultCollection, documentId: FirestoreFixtures.defaultDocumentId)
+
+			XCTAssertEqual(emitter.lastDocumentQueryResult?.isFromCache, isFromCache)
+			XCTAssertEqual(emitter.lastDocumentQueryResult?.hasPendingWrites, hasPendingWrites)
+		}
+	}
+
 	// -----------------------------------------------------------------------
 	// MARK: getDocument — not found
 	// -----------------------------------------------------------------------

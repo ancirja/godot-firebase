@@ -16,6 +16,8 @@
 static const String GFBCollectionProperty = "collection";
 static const String GFBDocumentIdProperty = "document_id";
 static const String GFBDocumentDataProperty = "document_data";
+static const String GFBIsFromCacheProperty = "is_from_cache";
+static const String GFBHasPendingWritesProperty = "has_pending_writes";
 
 // ---------------------------------------------------------------------------
 
@@ -80,6 +82,22 @@ static const String GFBDocumentDataProperty = "document_data";
 	if (documentId != nil) {
 		_data[GFBDocumentIdProperty] = String::utf8([documentId UTF8String]);
 	}
+}
+
+- (BOOL)isFromCache {
+	return _data.has(GFBIsFromCacheProperty) ? (bool)_data[GFBIsFromCacheProperty] : NO;
+}
+
+- (void)setIsFromCache:(BOOL)isFromCache {
+	_data[GFBIsFromCacheProperty] = (bool)isFromCache;
+}
+
+- (BOOL)hasPendingWrites {
+	return _data.has(GFBHasPendingWritesProperty) ? (bool)_data[GFBHasPendingWritesProperty] : NO;
+}
+
+- (void)setHasPendingWrites:(BOOL)hasPendingWrites {
+	_data[GFBHasPendingWritesProperty] = (bool)hasPendingWrites;
 }
 
 - (void *)documentData {

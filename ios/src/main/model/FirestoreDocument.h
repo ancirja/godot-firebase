@@ -18,6 +18,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy) NSString *collection;
 @property(nonatomic, copy) NSString *documentId;
 
+/// Whether the fields came from the copy on the device instead of the server. Like
+/// hasPendingWrites, only set on a document that a read of a single document returned.
+@property(nonatomic, assign) BOOL isFromCache;
+
+/// Whether the fields include writes from this device that the server has not confirmed yet.
+@property(nonatomic, assign) BOOL hasPendingWrites;
+
 /// Returns the document data as a Godot Dictionary pointer.
 - (void *)documentData;
 - (void)setDocumentData:(void *)documentData;

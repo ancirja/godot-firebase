@@ -190,6 +190,32 @@ func test_firestore_calls_without_singleton_are_safe() -> void:
 	__firestore.delete_document("users", "alice")
 
 
+func test_firestore_documents_tell_where_they_came_from() -> void:
+	var __firestore: Firestore = Firestore.new()
+	var __native: Object = _fake_native_plugin(__firestore)
+	var __received: Array = []
+	__firestore.document_query_completed.connect(func(a_document): __received.append(a_document))
+	__firestore.document_changed.connect(func(a_document): __received.append(a_document))
+	__native.emit_signal(&"document_query_completed", {"is_from_cache": true, "has_pending_writes": false})
+	__native.emit_signal(&"document_changed", {"is_from_cache": false, "has_pending_writes": true})
+	__firestore.free()
+	__native.free()
+
+	assert_eq(__received.size(), 2)
+	var __read: FirestoreDocument = __received[0]
+	assert_true(__read.is_from_cache(), "the document read came from the cache")
+	assert_false(__read.has_pending_writes(), "the document read has no pending writes")
+	var __changed: FirestoreDocument = __received[1]
+	assert_false(__changed.is_from_cache(), "the change came from the server")
+	assert_true(__changed.has_pending_writes(), "the change has pending writes")
+
+
+func test_new_document_tells_no_origin() -> void:
+	var __document := FirestoreDocument.new()
+	assert_false(__document.is_from_cache(), "a new document is not from the cache")
+	assert_false(__document.has_pending_writes(), "a new document has no pending writes")
+
+
 func test_firebase_node_tracks_database_child() -> void:
 	var __database: RealtimeDatabase = RealtimeDatabase.new()
 	_node.add_child(__database)
@@ -291,11 +317,11 @@ func test_configuration_warnings() -> void:
 	)
 
 
-## A stand-in for the native plugin with every signal of [param a_auth], which connects to it.
-func _fake_native_plugin(a_auth: FirebaseAuth) -> Object:
+## A stand-in for the native plugin with every signal of [param a_module], which connects to it.
+func _fake_native_plugin(a_module: FirebaseModule) -> Object:
 	var __native: Object = Object.new()
-	for __signal in a_auth.get_script().get_script_signal_list():
+	for __signal in a_module.get_script().get_script_signal_list():
 		__native.add_user_signal(__signal.name)
-	a_auth._plugin_singleton = __native
-	a_auth._connect_signals()
+	a_module._plugin_singleton = __native
+	a_module._connect_signals()
 	return __native
