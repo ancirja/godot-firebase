@@ -58,6 +58,7 @@ enum AuthErrorCodes {
 	private static let firebaseAuthCodes: [Int: String] = [
 		AuthErrorCode.networkError.rawValue: network,
 		AuthErrorCode.tooManyRequests.rawValue: tooManyRequests,
+		AuthErrorCode.quotaExceeded.rawValue: tooManyRequests,
 		AuthErrorCode.credentialAlreadyInUse.rawValue: credentialAlreadyInUse,
 		AuthErrorCode.emailAlreadyInUse.rawValue: emailAlreadyInUse,
 		AuthErrorCode.accountExistsWithDifferentCredential.rawValue: accountExistsWithDifferentCredential,

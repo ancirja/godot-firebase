@@ -21,6 +21,8 @@ const UNAVAILABLE := "unavailable"
 ## Google sign-in isn't set up, e.g. the web client ID (Android) or the client ID or its URL scheme (iOS) is missing.
 const NOT_CONFIGURED := "not_configured"
 const NETWORK := "network"
+## Too many requests from this device, or the project's quota is used up. On iOS, too many password reset
+## emails report [constant UNKNOWN].
 const TOO_MANY_REQUESTS := "too_many_requests"
 ## The Google account belongs to another Firebase user.
 const CREDENTIAL_ALREADY_IN_USE := "credential_already_in_use"

@@ -437,7 +437,7 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 | `unavailable` | The device can't show the account picker (Android only). |
 | `not_configured` | Google sign-in isn't set up, e.g. the web client ID is missing on Android, or the client ID or its URL scheme on iOS. |
 | `network` | Firebase couldn't be reached. |
-| `too_many_requests` | Firebase blocked the device after too many requests; try again later. |
+| `too_many_requests` | Firebase blocked the device after too many requests, or the project's quota is used up: try again later. On iOS, too many password reset emails report `unknown`. |
 | `credential_already_in_use` | The Google account already belongs to another Firebase user. The link keeps the credential for `sign_in_with_pending_credential()`. |
 | `email_already_in_use` | Another account uses the email address. |
 | `account_exists_with_different_credential` | An account with the same email address signs in another way. |
