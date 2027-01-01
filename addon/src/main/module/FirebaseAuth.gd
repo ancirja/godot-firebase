@@ -62,8 +62,9 @@ func sign_in_with_google() -> void:
 ## Signs the current user in again with Google. Calls such as [method delete_current_user] fail with
 ## [constant FirebaseAuthError.REQUIRES_RECENT_LOGIN] once the last sign-in is some time ago. A Google account
 ## that isn't linked to the user fails with [constant FirebaseAuthError.USER_MISMATCH], and the user stays
-## signed in. On Android, a user without a linked Google account whom Firebase no longer accepts is signed
-## out instead, e.g. with [constant FirebaseAuthError.USER_TOKEN_EXPIRED].
+## signed in. On Android, Firebase signs out a user it no longer accepts: nobody is signed in after
+## [constant FirebaseAuthError.USER_NOT_FOUND], [constant FirebaseAuthError.USER_DISABLED] or
+## [constant FirebaseAuthError.USER_TOKEN_EXPIRED]. On iOS, such a user stays signed in.
 func reauthenticate_with_google() -> void:
 	if _plugin_singleton:
 		_plugin_singleton.reauthenticate_with_google()

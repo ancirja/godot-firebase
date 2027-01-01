@@ -128,8 +128,9 @@ class CredentialManagerIdTokenSource : GoogleIdTokenSource {
         }
     }
 
-    // Posts even from the main thread, so a callback never runs inside the try blocks above and
-    // can't be reported a second time by their catch.
+    // Posts even from the main thread, which keeps the callbacks out of the try blocks above: their
+    // catch would call one that throws a second time. On a device without a credential provider,
+    // Credential Manager calls onError directly all the same, so the callbacks must not throw.
     private fun mainThread(): Executor {
         val handler = Handler(Looper.getMainLooper())
         return Executor { handler.post(it) }

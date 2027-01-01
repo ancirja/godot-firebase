@@ -89,6 +89,21 @@ func test_auth_calls_without_singleton_are_safe() -> void:
 	__auth.sign_out()
 
 
+func test_auth_passes_on_native_answers() -> void:
+	var __auth: FirebaseAuth = FirebaseAuth.new()
+	var __native: NativeAnswers = NativeAnswers.new()
+	__auth._plugin_singleton = __native
+	var __kept: bool = __auth.has_pending_credential()
+	var __google: bool = __auth.is_provider_available("google.com")
+	var __apple: bool = __auth.is_provider_available("apple.com")
+	__auth.free()
+	__native.free()
+
+	assert_true(__kept, "the native plugin keeps a credential")
+	assert_true(__google, "the native plugin offers Google")
+	assert_false(__apple, "the native plugin does not offer Apple")
+
+
 func test_auth_wraps_native_errors() -> void:
 	var __auth: FirebaseAuth = FirebaseAuth.new()
 	var __native: Object = _fake_native_plugin(__auth)
@@ -325,3 +340,14 @@ func _fake_native_plugin(a_module: FirebaseModule) -> Object:
 	a_module._plugin_singleton = __native
 	a_module._connect_signals()
 	return __native
+
+
+## A stand-in for the native plugin that keeps a credential and offers only Google.
+class NativeAnswers:
+	extends Object
+
+	func has_pending_credential() -> bool:
+		return true
+
+	func is_provider_available(a_provider_id: String) -> bool:
+		return a_provider_id == "google.com"
