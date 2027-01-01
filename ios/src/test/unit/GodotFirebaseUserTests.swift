@@ -130,6 +130,10 @@ final class GodotFirebaseUserTests: XCTestCase {
 		XCTAssertFalse(GodotFirebaseUser().isAnonymous)
 	}
 
+	func test_defaultInit_providerIds_isEmpty() {
+		XCTAssertEqual(GodotFirebaseUser().providerIds, [])
+	}
+
 	// -----------------------------------------------------------------------
 	// MARK: Property setters
 	// -----------------------------------------------------------------------
@@ -170,13 +174,20 @@ final class GodotFirebaseUserTests: XCTestCase {
 		XCTAssertTrue(user.isAnonymous)
 	}
 
+	// The IDs go through the PackedStringArray that Godot receives.
+	func test_setProviderIds_updatesValue() {
+		let user = GodotFirebaseUser()
+		user.providerIds = ["google.com", "password"]
+		XCTAssertEqual(user.providerIds, ["google.com", "password"])
+	}
+
 	// -----------------------------------------------------------------------
 	// MARK: rawDataDictionary
 	//
 	// GodotFirebaseUser.getRawData() returns a void * to a Godot C++ Dictionary,
 	// which cannot be bridged to Swift.  The rawDataDictionary extension
 	// (GodotFirebaseUser+Testing.swift) builds a plain [String: Any] from the
-	// six ObjC properties, giving tests a type-safe way to assert on the
+	// seven ObjC properties, giving tests a type-safe way to assert on the
 	// dictionary representation without C++ pointer arithmetic.
 	// -----------------------------------------------------------------------
 
@@ -301,5 +312,19 @@ final class GodotFirebaseUserTests: XCTestCase {
 		XCTAssertEqual(data?["email"] as? String, "")
 		XCTAssertEqual(data?["photo_url"] as? String, "")
 		XCTAssertEqual(data?["is_anonymous"] as? Bool, true)
+	}
+
+	func test_getCurrentUser_sortsProviderIds() {
+		let auth = MockAuth()
+		auth.currentUser = MockAuthUser(providerIDs: ["password", "google.com"])
+		let sut = Authentication(
+			emitter: MockAuthenticationEmitter(),
+			auth: auth,
+			googleSignIn: MockGoogleSignIn()
+		)
+
+		let data = sut.getCurrentUser()?.rawDataDictionary
+
+		XCTAssertEqual(data?["provider_ids"] as? [String], ["google.com", "password"])
 	}
 }
