@@ -231,6 +231,27 @@ func test_new_document_tells_no_origin() -> void:
 	assert_false(__document.has_pending_writes(), "a new document has no pending writes")
 
 
+# The native side can send the data of a write back, as iOS does. A write isn't a read, so the result
+# must not tell where the fields once came from, and the document that was read must still tell it.
+func test_written_documents_tell_no_origin() -> void:
+	var __firestore: Firestore = Firestore.new()
+	var __native: Object = _fake_native_plugin(__firestore, NativeWrites.new())
+	var __sent_back: Array = []
+	__firestore.document_written.connect(func(a_document): __sent_back.append(a_document.get_raw_data()))
+	__firestore.document_updated.connect(func(a_document): __sent_back.append(a_document.get_raw_data()))
+	var __fields: Dictionary = {"collection": "players", "document_id": "p-1", "document_data": {"level": 3}}
+	var __read := FirestoreDocument.new(__fields.merged({"is_from_cache": true, "has_pending_writes": true}))
+	__firestore.add_document(__read)
+	__firestore.set_document(__read)
+	__firestore.update_document(__read)
+	__firestore.free()
+	__native.free()
+
+	assert_eq(__sent_back, [__fields, __fields, __fields])
+	assert_true(__read.is_from_cache(), "the document read came from the cache")
+	assert_true(__read.has_pending_writes(), "the document read has pending writes")
+
+
 func test_firebase_node_tracks_database_child() -> void:
 	var __database: RealtimeDatabase = RealtimeDatabase.new()
 	_node.add_child(__database)
@@ -332,14 +353,14 @@ func test_configuration_warnings() -> void:
 	)
 
 
-## A stand-in for the native plugin with every signal of [param a_module], which connects to it.
-func _fake_native_plugin(a_module: FirebaseModule) -> Object:
-	var __native: Object = Object.new()
+## Makes [param a_native] a stand-in for the native plugin: it gets every signal of
+## [param a_module], which connects to it.
+func _fake_native_plugin(a_module: FirebaseModule, a_native: Object = Object.new()) -> Object:
 	for __signal in a_module.get_script().get_script_signal_list():
-		__native.add_user_signal(__signal.name)
-	a_module._plugin_singleton = __native
+		a_native.add_user_signal(__signal.name)
+	a_module._plugin_singleton = a_native
 	a_module._connect_signals()
-	return __native
+	return a_native
 
 
 ## A stand-in for the native plugin that keeps a credential and offers only Google.
@@ -351,3 +372,17 @@ class NativeAnswers:
 
 	func is_provider_available(a_provider_id: String) -> bool:
 		return a_provider_id == "google.com"
+
+
+## A stand-in for the native plugin that sends the data of each write back, as on iOS.
+class NativeWrites:
+	extends Object
+
+	func add_document(a_document: Dictionary) -> void:
+		emit_signal(&"document_written", a_document)
+
+	func set_document(a_document: Dictionary, _a_merge: bool) -> void:
+		emit_signal(&"document_written", a_document)
+
+	func update_document(a_document: Dictionary) -> void:
+		emit_signal(&"document_updated", a_document)
