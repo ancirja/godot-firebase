@@ -182,7 +182,8 @@ class AuthenticationTest {
     /**
      * Stands in for Credential Manager: answers each token request with [result]
      * at once or, while it is null, keeps the request open in [pendingRequest];
-     * answers each clear with [clearError].
+     * answers each clear with [clearError] at once or, with [holdsClears], keeps
+     * it open in [pendingClear].
      */
     private class FakeGoogleIdTokenSource : GoogleIdTokenSource {
         var result: GoogleIdTokenResult? = null
@@ -190,6 +191,8 @@ class AuthenticationTest {
         val requestedWebClientIds = mutableListOf<String>()
         var pendingRequest: ((GoogleIdTokenResult) -> Unit)? = null
         var clears = 0
+        var holdsClears = false
+        var pendingClear: ((Exception?) -> Unit)? = null
 
         override fun requestIdToken(
             activity: Activity,
@@ -210,7 +213,11 @@ class AuthenticationTest {
             callback: (Exception?) -> Unit,
         ) {
             clears++
-            callback(clearError)
+            if (holdsClears) {
+                pendingClear = callback
+            } else {
+                callback(clearError)
+            }
         }
     }
 
@@ -502,10 +509,16 @@ class AuthenticationTest {
         @Test
         @DisplayName("signs out of Firebase, forgets the Google account, then emits sign_out_success = true once")
         fun `emits sign_out_success true once`() {
+            googleIdTokens.holdsClears = true
+
             authentication.signOut()
 
             verify { mockFirebaseAuth.signOut() }
             assertEquals(1, googleIdTokens.clears)
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("sign_out_success", any()) }
+
+            googleIdTokens.pendingClear!!(null)
+
             verify(exactly = 1) { mockPlugin.emitGodotSignal("sign_out_success", any()) }
             verify { mockPlugin.emitGodotSignal("sign_out_success", true) }
         }
