@@ -11,7 +11,8 @@ const MESSAGE_PROPERTY := &"message"
 
 # The codes, the same on Android and iOS. Any other failure reports UNKNOWN.
 
-## The user closed the account picker.
+## The user closed the account picker. On Android, Google reports some setup mistakes the same way, e.g. a
+## missing or wrong SHA-1 fingerprint.
 const CANCELLED := "cancelled"
 ## The device has no Google account to sign in with (Android only).
 const NO_CREDENTIAL := "no_credential"

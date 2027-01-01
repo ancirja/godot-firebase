@@ -430,7 +430,7 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 
 | Code | Meaning |
 | :--- | :--- |
-| `cancelled` | The user closed the account picker. |
+| `cancelled` | The user closed the account picker. On Android, Google reports some setup mistakes the same way, e.g. a missing or wrong SHA-1 fingerprint: see [Platform-Specific Notes](#platform-specific-notes). |
 | `no_credential` | The device has no Google account to sign in with (Android only). |
 | `unavailable` | The device can't show the account picker (Android only). |
 | `not_configured` | Google sign-in isn't set up, e.g. the web client ID is missing on Android, or the client ID or its URL scheme on iOS. |
@@ -609,7 +609,7 @@ Main (Node)
 		- If you use the Realtime Database, create the database first and download the file afterwards, so that it contains the database URL (`firebase_url`)
    - For Google Sign-In, which uses Credential Manager and needs Google Play services on the device:
 		- Enable the Google provider under Authentication > Sign-in method
-		- Add the SHA-1 fingerprint of every key that signs your app (the debug keystore, your upload key and, with Play App Signing, the app signing key) in Project settings > Your apps
+		- Add the SHA-1 fingerprint of every key that signs your app (the debug keystore, your upload key and, with Play App Signing, the app signing key) in Project settings > Your apps. Without the fingerprint of the key that signed the installed build, the user can choose an account, but the call then fails with `cancelled`, usually with the message `[16] Account reauth failed.`
 		- Download `google-services.json` after these steps, so that it contains the web client ID (`default_web_client_id`). Without it, `sign_in_with_google()`, `link_anonymous_with_google()` and `reauthenticate_with_google()` fail with `Google Sign-In not initialized.`, and `is_provider_available("google.com")` returns `false`
 - **Troubleshooting:**
 - Logs: `adb logcat | grep 'godot'` (Linux), `adb.exe logcat | select-string "godot"` (Windows)

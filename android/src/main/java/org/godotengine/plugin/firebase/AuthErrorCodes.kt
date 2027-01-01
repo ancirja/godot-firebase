@@ -16,7 +16,8 @@ import com.google.firebase.auth.FirebaseAuthException
  * stand for. Any other failure reports [UNKNOWN]; its message keeps the native text.
  */
 object AuthErrorCodes {
-    // The user closed the account picker.
+    // The user closed the account picker. Google reports some setup mistakes the same way, e.g. a
+    // missing or wrong SHA-1 fingerprint.
     const val CANCELLED = "cancelled"
 
     // The device has no account to sign in with.
