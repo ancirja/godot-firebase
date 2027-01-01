@@ -243,6 +243,24 @@ class AuthenticationTest {
             verify { mockPlugin.emitGodotSignal("auth_failure", "Google Sign-In not initialized.") }
             assertTrue(googleIdTokens.requestedWebClientIds.isEmpty())
         }
+
+        @ParameterizedTest(name = "web client ID: {0}")
+        @ValueSource(strings = ["", " "])
+        @DisplayName("leaves Google sign-in unconfigured when the web client ID is blank")
+        fun `blank web client id counts as missing`(webClientId: String) {
+            every { mockActivity.getString(any()) } returns webClientId
+            val freshAuth = Authentication(mockPlugin, googleIdTokens)
+            freshAuth.init(mockActivity)
+
+            freshAuth.signInWithGoogle()
+
+            assertFalse(freshAuth.isProviderAvailable("google.com"))
+            verifyReported(
+                authError("sign_in_with_google", "not_configured", "Google Sign-In not initialized."),
+                "auth_failure",
+                "Google Sign-In not initialized.",
+            )
+        }
     }
 
     // =========================================================================

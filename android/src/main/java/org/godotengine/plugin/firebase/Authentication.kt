@@ -91,7 +91,13 @@ class Authentication(
             return
         }
 
-        webClientId = activity.getString(resId)
+        val clientId = activity.getString(resId)
+        if (clientId.isBlank()) {
+            Log.e(TAG, "default_web_client_id is empty in the app resources.")
+            return
+        }
+
+        webClientId = clientId
     }
 
     fun createUser(
