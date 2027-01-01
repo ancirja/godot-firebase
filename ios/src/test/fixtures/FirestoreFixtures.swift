@@ -330,6 +330,19 @@ final class MockFirestoreBackend: FirestoreBackend {
 	}
 }
 
+// MARK: - FirestoreDocument
+
+extension FirestoreDocument {
+
+	/// The Dictionary that Godot receives. A missing key stays missing here, while the model's own
+	/// properties answer with a default. Swift can't read a Godot Dictionary, so it goes in as the
+	/// fields of another document, which come back converted.
+	var rawDataDictionary: [String: Any] {
+		FirestoreDocument(collection: "", documentId: "", documentData: getRawData())
+			.documentDataAsDictionary()
+	}
+}
+
 // MARK: - FirestoreFixtures
 
 /// Factory helpers shared across all Firestore test classes.

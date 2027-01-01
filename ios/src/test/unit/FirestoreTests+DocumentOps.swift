@@ -126,8 +126,9 @@ extension FirestoreTests {
 
 			sut.getDocument(FirestoreFixtures.defaultCollection, documentId: FirestoreFixtures.defaultDocumentId)
 
-			XCTAssertEqual(emitter.lastDocumentQueryResult?.isFromCache, isFromCache)
-			XCTAssertEqual(emitter.lastDocumentQueryResult?.hasPendingWrites, hasPendingWrites)
+			let sent = emitter.lastDocumentQueryResult?.rawDataDictionary ?? [:]
+			XCTAssertEqual(sent["is_from_cache"] as? Bool, isFromCache)
+			XCTAssertEqual(sent["has_pending_writes"] as? Bool, hasPendingWrites)
 		}
 	}
 

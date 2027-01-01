@@ -86,8 +86,9 @@ extension FirestoreTests {
 				documentId: FirestoreFixtures.defaultDocumentId
 			)
 
-			XCTAssertEqual(emitter.lastDocumentChanged?.isFromCache, isFromCache)
-			XCTAssertEqual(emitter.lastDocumentChanged?.hasPendingWrites, hasPendingWrites)
+			let sent = emitter.lastDocumentChanged?.rawDataDictionary ?? [:]
+			XCTAssertEqual(sent["is_from_cache"] as? Bool, isFromCache)
+			XCTAssertEqual(sent["has_pending_writes"] as? Bool, hasPendingWrites)
 		}
 	}
 
