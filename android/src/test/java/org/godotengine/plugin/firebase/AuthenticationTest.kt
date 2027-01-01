@@ -7,6 +7,7 @@ import android.app.Activity
 import android.content.res.Resources
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.gms.tasks.OnSuccessListener
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.AuthCredential
@@ -676,8 +677,8 @@ class AuthenticationTest {
         fun `links the chosen google account`() {
             val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
             signInAs(anonymousUser)
-            every { anonymousUser.linkWithCredential(any()) } returns
-                Fixtures.successTask(Fixtures.mockAuthResult(anonymousUser))
+            val answer = slot<OnSuccessListener<AuthResult>>()
+            every { anonymousUser.linkWithCredential(any()) } returns Fixtures.pendingTask(answer)
             googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
 
             authentication.linkAnonymousWithGoogle()
@@ -685,7 +686,13 @@ class AuthenticationTest {
             assertEquals(listOf("fake-web-client-id"), googleIdTokens.requestedWebClientIds)
             verify { GoogleAuthProvider.getCredential("google-id-token", null) }
             verify { anonymousUser.linkWithCredential(mockGoogleCredential) }
-            verify { mockPlugin.emitGodotSignal("link_with_google_success", any()) }
+
+            // Once linked, the user keeps the uid and is no longer anonymous.
+            val linkedUser = Fixtures.mockFirebaseUser(uid = anonymousUser.uid)
+            signInAs(linkedUser)
+            answer.captured.onSuccess(Fixtures.mockAuthResult(linkedUser))
+
+            verifyUserSignal("link_with_google_success", linkedUser)
         }
 
         @Test
@@ -913,7 +920,7 @@ class AuthenticationTest {
 
             googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
 
-            val message = "The signed-in user changed while the account picker was open."
+            val message = "The signed-in user changed before the call ended."
             verifyReported(
                 authError("reauthenticate_with_google", "user_mismatch", message),
                 "reauthenticate_failure",
@@ -921,6 +928,50 @@ class AuthenticationTest {
             )
             verify(exactly = 0) { user.reauthenticate(any()) }
             verify(exactly = 0) { otherUser.reauthenticate(any()) }
+        }
+
+        @Test
+        @DisplayName("reports another user signed in before Firebase answered as user_mismatch")
+        fun `reports no success once another user signed in`() {
+            val answer = reauthenticateUntilFirebaseAnswers()
+            signInAs(Fixtures.mockFirebaseUser(uid = "uid-other"))
+
+            answer.onSuccess(null)
+
+            val message = "The signed-in user changed before the call ended."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("reauthenticate_success", any()) }
+        }
+
+        @Test
+        @DisplayName("reports a user who signed out before Firebase answered as no_user")
+        fun `reports no success once the user signed out`() {
+            val answer = reauthenticateUntilFirebaseAnswers()
+            signOutState()
+
+            answer.onSuccess(null)
+
+            verifyReported(
+                authError("reauthenticate_with_google", "no_user", "No user signed in."),
+                "reauthenticate_failure",
+                "No user signed in.",
+            )
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("reauthenticate_success", any()) }
+        }
+
+        /** Starts a re-authentication that Firebase hasn't answered yet; returns what takes the answer. */
+        private fun reauthenticateUntilFirebaseAnswers(): OnSuccessListener<Void?> {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            val listener = slot<OnSuccessListener<Void?>>()
+            every { user.reauthenticate(any()) } returns Fixtures.pendingTask(listener)
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            authentication.reauthenticateWithGoogle()
+            return listener.captured
         }
     }
 
@@ -1333,7 +1384,7 @@ class AuthenticationTest {
 
             googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
 
-            val message = "The signed-in user changed while the account picker was open."
+            val message = "The signed-in user changed before the call ended."
             verifyReported(
                 authError("link_anonymous_with_google", "user_mismatch", message),
                 "link_with_google_failure",
@@ -1341,6 +1392,51 @@ class AuthenticationTest {
             )
             verify(exactly = 0) { anonymousUser.linkWithCredential(any()) }
             verify(exactly = 0) { otherUser.linkWithCredential(any()) }
+        }
+
+        @Test
+        @DisplayName("reports another user signed in before Firebase answered the link as user_mismatch")
+        fun `reports no link once another user signed in`() {
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            val answer = linkUntilFirebaseAnswers(anonymousUser)
+            signInAs(Fixtures.mockFirebaseUser(uid = "uid-other"))
+
+            answer.onSuccess(Fixtures.mockAuthResult(anonymousUser))
+
+            val message = "The signed-in user changed before the call ended."
+            verifyReported(
+                authError("link_anonymous_with_google", "user_mismatch", message),
+                "link_with_google_failure",
+                message,
+            )
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("link_with_google_success", any()) }
+        }
+
+        @Test
+        @DisplayName("reports a user who signed out before Firebase answered the link as no_user")
+        fun `reports no link once the user signed out`() {
+            val anonymousUser = Fixtures.mockAnonymousFirebaseUser()
+            val answer = linkUntilFirebaseAnswers(anonymousUser)
+            signOutState()
+
+            answer.onSuccess(Fixtures.mockAuthResult(anonymousUser))
+
+            verifyReported(
+                authError("link_anonymous_with_google", "no_user", "No user signed in."),
+                "link_with_google_failure",
+                "No user signed in.",
+            )
+            verify(exactly = 0) { mockPlugin.emitGodotSignal("link_with_google_success", any()) }
+        }
+
+        /** Starts a link of [user] that Firebase hasn't answered yet; returns what takes the answer. */
+        private fun linkUntilFirebaseAnswers(user: FirebaseUser): OnSuccessListener<AuthResult> {
+            signInAs(user)
+            val listener = slot<OnSuccessListener<AuthResult>>()
+            every { user.linkWithCredential(any()) } returns Fixtures.pendingTask(listener)
+            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            authentication.linkAnonymousWithGoogle()
+            return listener.captured
         }
 
         @Test

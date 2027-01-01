@@ -124,22 +124,23 @@ extension Authentication {
 		}
 	}
 
-	// The user with this uid, checked again because Google's sheet was open for a while. Reports the
-	// failure and returns nil when they signed out or another user signed in meanwhile: the chosen
-	// Google account must reach only the user who asked for it.
-	private func userAfterPicker(_ uid: String, _ operation: String, _ signal: FailureSignal) -> AuthUserProviding? {
+	// The user with this uid, who asked for a Google flow, if they are still signed in. Checked again
+	// after Google's sheet and after Firebase's answer, because the game can sign out or sign another
+	// user in during both. Reports the failure and returns nil then: the chosen Google account must
+	// reach only the user who asked, and a success must carry only their data.
+	private func userWhoAsked(_ uid: String, _ operation: String, _ signal: FailureSignal) -> AuthUserProviding? {
 		guard let currentUser = auth.currentUser else {
-			NSLog("[\(Self.tag)] The user signed out while Google's sheet was open.")
+			NSLog("[\(Self.tag)] The user signed out before the Google flow ended.")
 			fail(operation, signal, code: AuthErrorCodes.noUser, message: "No user signed in.")
 			return nil
 		}
 		guard currentUser.uid == uid else {
-			NSLog("[\(Self.tag)] Another user signed in while Google's sheet was open.")
+			NSLog("[\(Self.tag)] Another user signed in before the Google flow ended.")
 			fail(
 				operation,
 				signal,
 				code: AuthErrorCodes.userMismatch,
-				message: "The signed-in user changed while the account picker was open."
+				message: "The signed-in user changed before the call ended."
 			)
 			return nil
 		}
@@ -147,35 +148,33 @@ extension Authentication {
 	}
 
 	private func reauthenticate(idToken: String, accessToken: String, uid: String) {
-		guard let currentUser = userAfterPicker(uid, Operation.reauthenticateWithGoogle, .reauthenticate) else {
+		guard let currentUser = userWhoAsked(uid, Operation.reauthenticateWithGoogle, .reauthenticate) else {
 			return
 		}
 		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
 		currentUser.reauthenticate(with: credential) { [weak self] _, error in
 			guard let self else { return }
 			if let error {
-				// A Google account other than the user's own fails here as user_mismatch.
 				NSLog("[\(Self.tag)] reauthenticate:failure: \(error.localizedDescription)")
+				// A Google account other than the user's own fails here as user_mismatch. So does a sign-out
+				// before Firebase's answer, because its library compares with whoever is signed in by then.
+				let isMismatch = AuthErrorCodes.of(error) == AuthErrorCodes.userMismatch
+				if isMismatch, self.userWhoAsked(uid, Operation.reauthenticateWithGoogle, .reauthenticate) == nil {
+					return
+				}
 				self.fail(Operation.reauthenticateWithGoogle, .reauthenticate, error)
 				return
 			}
-			guard let godotUser = self.getCurrentUser() else {
-				NSLog("[\(Self.tag)] Re-authentication succeeded but user is nil.")
-				self.fail(
-					Operation.reauthenticateWithGoogle,
-					.reauthenticate,
-					code: AuthErrorCodes.unknown,
-					message: "Re-authentication succeeded but user is null."
-				)
+			guard let user = self.userWhoAsked(uid, Operation.reauthenticateWithGoogle, .reauthenticate) else {
 				return
 			}
 			NSLog("[\(Self.tag)] reauthenticate:success")
-			self.emitter.emitReauthenticateSuccess(godotUser)
+			self.emitter.emitReauthenticateSuccess(self.godotUser(user))
 		}
 	}
 
 	private func linkWithGoogle(idToken: String, accessToken: String, uid: String, generation: Int) {
-		guard let currentUser = userAfterPicker(uid, Operation.linkAnonymousWithGoogle, .link) else { return }
+		guard let currentUser = userWhoAsked(uid, Operation.linkAnonymousWithGoogle, .link) else { return }
 		guard currentUser.isAnonymous else {
 			NSLog("[\(Self.tag)] The user is no longer anonymous during linkWithGoogle.")
 			fail(
@@ -187,7 +186,7 @@ extension Authentication {
 			return
 		}
 		let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: accessToken)
-		currentUser.link(with: credential) { [weak self] result, error in
+		currentUser.link(with: credential) { [weak self] _, error in
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] linkWithCredential:failure: \(error.localizedDescription)")
@@ -199,19 +198,9 @@ extension Authentication {
 				self.fail(Operation.linkAnonymousWithGoogle, .link, error)
 				return
 			}
-			guard let godotUser = self.getCurrentUser() else {
-				NSLog("[\(Self.tag)] linkWithCredential succeeded but user is nil.")
-				self.fail(
-					Operation.linkAnonymousWithGoogle,
-					.link,
-					code: AuthErrorCodes.unknown,
-					message: "Link succeeded but user is null."
-				)
-				return
-			}
-			let uid = result?.user.uid ?? "unknown"
+			guard let user = self.userWhoAsked(uid, Operation.linkAnonymousWithGoogle, .link) else { return }
 			NSLog("[\(Self.tag)] linkWithCredential:success -> \(uid)")
-			self.emitter.emitLinkSuccess(godotUser)
+			self.emitter.emitLinkSuccess(self.godotUser(user))
 		}
 	}
 

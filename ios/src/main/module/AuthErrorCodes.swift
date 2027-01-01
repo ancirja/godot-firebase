@@ -44,7 +44,7 @@ enum AuthErrorCodes {
 	static let userNotFound = "user_not_found"
 	static let userTokenExpired = "user_token_expired"
 
-	// The plugin's own checks before it calls Firebase.
+	// Found by the plugin itself, not reported by Firebase.
 	static let noUser = "no_user"
 	static let notAnonymous = "not_anonymous"
 	static let alreadySignedIn = "already_signed_in"

@@ -47,7 +47,7 @@ object AuthErrorCodes {
     const val USER_NOT_FOUND = "user_not_found"
     const val USER_TOKEN_EXPIRED = "user_token_expired"
 
-    // The plugin's own checks before it calls Firebase.
+    // Found by the plugin itself, not reported by Firebase.
     const val NO_USER = "no_user"
     const val NOT_ANONYMOUS = "not_anonymous"
     const val ALREADY_SIGNED_IN = "already_signed_in"

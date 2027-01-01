@@ -12,6 +12,7 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserInfo
+import io.mockk.CapturingSlot
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -151,6 +152,21 @@ object Fixtures {
         }
 
         // IMPORTANT: Return 'task' so subsequent chained listeners don't attach to a dummy mock
+        every { task.addOnFailureListener(any()) } returns task
+
+        return task
+    }
+
+    /**
+     * Returns a [Task] that hasn't answered yet: it only puts the success listener
+     * in [listener], for the test to call later.
+     *
+     * Use this to change the signed-in user while Firebase still works.
+     */
+    inline fun <reified T> pendingTask(listener: CapturingSlot<OnSuccessListener<T>>): Task<T> {
+        val task = mockk<Task<T>>(relaxed = true)
+
+        every { task.addOnSuccessListener(capture(listener)) } returns task
         every { task.addOnFailureListener(any()) } returns task
 
         return task

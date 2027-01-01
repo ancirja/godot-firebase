@@ -27,7 +27,7 @@ const EMAIL_ALREADY_IN_USE := "email_already_in_use"
 const ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL := "account_exists_with_different_credential"
 ## The call needs a recent sign-in, e.g. deleting the user.
 const REQUIRES_RECENT_LOGIN := "requires_recent_login"
-## The credential belongs to another user, or another user signed in while the account picker was open.
+## The credential belongs to another user, or the signed-in user changed before the call ended.
 const USER_MISMATCH := "user_mismatch"
 ## The sign-in provider is turned off in the Firebase console.
 const OPERATION_NOT_ALLOWED := "operation_not_allowed"
@@ -41,7 +41,7 @@ const USER_DISABLED := "user_disabled"
 ## Only without email enumeration protection; see [constant INVALID_CREDENTIAL].
 const USER_NOT_FOUND := "user_not_found"
 const USER_TOKEN_EXPIRED := "user_token_expired"
-## The call needs a signed-in user.
+## The call needs a signed-in user, who stays signed in until it ends.
 const NO_USER := "no_user"
 ## Only an anonymous user can be linked.
 const NOT_ANONYMOUS := "not_anonymous"

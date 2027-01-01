@@ -314,7 +314,7 @@ final class AuthenticationTests: XCTestCase {
 	//     → requestGoogleTokens(_:_:onTokens:)       (MockGoogleSignIn fires sync)
 	//     → linkWithGoogle(idToken:accessToken:uid:generation:)
 	//     → auth.currentUser.link(with:completion:)  (MockAuthUser.link fires sync)
-	//     → getCurrentUser()                         (reads auth.currentUser)
+	//     → userWhoAsked(_:_:_:)                     (reads auth.currentUser)
 	//
 	// Tests therefore set auth.currentUser to the anonymous MockAuthUser, and
 	// set anonUser.linkError to control success/failure of the link step.
@@ -340,13 +340,12 @@ final class AuthenticationTests: XCTestCase {
 
 	func test_linkAnonymousWithGoogle_emitsLinkSuccess_onSuccess() {
 		// Arrange: an anonymous user whose link() mutates auth.currentUser to a
-		// verified user before calling completion, so that getCurrentUser() returns
-		// a valid GodotFirebaseUser and linkSuccess is emitted.
+		// verified user before calling completion, as Firebase does: the same uid,
+		// no longer anonymous.  linkSuccess carries that user.
 		let linkingAuth = MockAuth()
 		let verifiedUser = Fixtures.makeVerifiedUser(uid: "anon-link-uid")
 		let anonUser = Fixtures.makeAnonymousUser(uid: "anon-link-uid")
 		anonUser.linkError = nil
-		// When link fires, swap to the verified user so getCurrentUser() succeeds.
 		anonUser.onLinkCallback = { linkingAuth.currentUser = verifiedUser }
 		linkingAuth.currentUser = anonUser
 		googleSignIn.idToken = "valid-token"
@@ -361,7 +360,8 @@ final class AuthenticationTests: XCTestCase {
 
 		localSut.linkAnonymousWithGoogle()
 
-		XCTAssertEqual(localEmitter.linkSuccessUsers.count, 1)
+		XCTAssertEqual(localEmitter.linkSuccessUsers.map(\.userId), ["anon-link-uid"])
+		XCTAssertEqual(localEmitter.linkSuccessUsers.map(\.isAnonymous), [false])
 		XCTAssertTrue(localEmitter.linkFailureErrors.isEmpty)
 	}
 
@@ -452,32 +452,6 @@ final class AuthenticationTests: XCTestCase {
 		XCTAssertEqual(emitter.linkFailureErrors, ["Cancelled"])
 		XCTAssertEqual(emitter.linkSuccessUsers.count, 1)
 		XCTAssertTrue(emitter.authSuccessUsers.isEmpty)
-	}
-
-	func test_linkAnonymousWithGoogle_emitsLinkFailure_whenUserIsNilAfterLinkSucceeds() {
-		// link() succeeds but currentUser becomes nil immediately after, so
-		// getCurrentUser() returns nil and triggers "Link succeeded but user is null."
-		// MockAuthUser.onLinkCallback clears the auth's currentUser before the
-		// completion fires, so Authentication sees nil when it calls getCurrentUser().
-		let nullAuth = MockAuth()
-		let anonUser = Fixtures.makeAnonymousUser()
-		anonUser.linkError = nil
-		anonUser.onLinkCallback = { nullAuth.currentUser = nil }
-		nullAuth.currentUser = anonUser
-		googleSignIn.idToken = "valid-token"
-
-		let localEmitter = MockAuthenticationEmitter()
-		let localSut = Authentication(
-			emitter: localEmitter,
-			auth: nullAuth,
-			googleSignIn: googleSignIn,
-			viewController: UIViewController()
-		)
-
-		localSut.linkAnonymousWithGoogle()
-
-		XCTAssertEqual(localEmitter.linkFailureErrors.first, "Link succeeded but user is null.")
-		XCTAssertTrue(localEmitter.linkSuccessUsers.isEmpty)
 	}
 
 	// -----------------------------------------------------------------------

@@ -200,14 +200,16 @@ final class MockAuthUser: AuthUserProviding {
 		completion?(deleteError)
 	}
 
-	/// Called by Authentication.linkWithGoogle(idToken:accessToken:uid:generation:).
-	/// Authentication ignores the AuthDataResult and calls getCurrentUser()
-	/// immediately after, so we always pass nil for the result object.
+	/// Called by Authentication.linkWithGoogle(idToken:accessToken:uid:generation:)
+	/// and reauthenticate(idToken:accessToken:uid:).  Both ignore the
+	/// AuthDataResult and read auth.currentUser again in the completion, so we
+	/// always pass nil for the result object.
 	///
-	/// onLinkCallback fires before the completion, allowing the owning MockAuth
-	/// to update currentUser so that Authentication.getCurrentUser() sees the
-	/// correct state (either a valid linked user or nil) when it runs.
+	/// onLinkCallback and onReauthenticateCallback fire before the completion,
+	/// so a test can change the owning MockAuth's currentUser while Firebase
+	/// still works: to the linked user, to another user or to nil.
 	var onLinkCallback: (() -> Void)?
+	var onReauthenticateCallback: (() -> Void)?
 
 	func link(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?) {
 		linkCredentials.append(credential)
@@ -217,6 +219,7 @@ final class MockAuthUser: AuthUserProviding {
 
 	func reauthenticate(with credential: AuthCredential, completion: ((AuthDataResult?, Error?) -> Void)?) {
 		reauthenticateCredentials.append(credential)
+		onReauthenticateCallback?()
 		completion?(nil, reauthenticateError)
 	}
 }
@@ -230,11 +233,10 @@ final class MockAuth: AuthProviding {
 
 	/// The user returned by currentUser.
 	///
-	/// For the Google sign-in and link flows, Authentication calls
-	/// getCurrentUser() (which reads this property) inside the credential
-	/// completion handler.  Tests must therefore set currentUser to the
-	/// desired post-sign-in user *before* triggering signInWithGoogle() or
-	/// linkAnonymousWithGoogle(), not after.
+	/// For the Google sign-in and link flows, Authentication reads this
+	/// property again inside the credential completion handler.  Tests must
+	/// therefore set currentUser to the desired post-sign-in user *before*
+	/// triggering signInWithGoogle() or linkAnonymousWithGoogle(), not after.
 	var currentUser: AuthUserProviding?
 
 	var createUserError: Error?

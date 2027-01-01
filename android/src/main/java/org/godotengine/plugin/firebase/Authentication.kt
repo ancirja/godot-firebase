@@ -451,27 +451,28 @@ class Authentication(
             }
     }
 
-    // The user with this uid, checked again because the account picker was open for a while. Reports
-    // the failure and returns null when they signed out or another user signed in meanwhile: the
-    // chosen Google account must reach only the user who asked for it.
-    private fun userAfterPicker(
+    // The user with this uid, who asked for a Google flow, if they are still signed in. Checked again
+    // after the account picker and after Firebase's answer, because the game can sign out or sign
+    // another user in during both. Reports the failure and returns null then: the chosen Google
+    // account must reach only the user who asked, and a success must carry only their data.
+    private fun userWhoAsked(
         uid: String,
         operation: String,
         failureSignal: String,
     ): FirebaseUser? {
         val currentUser = auth.currentUser
         if (currentUser == null) {
-            Log.e(TAG, "The user signed out while the account picker was open.")
+            Log.e(TAG, "The user signed out before the Google flow ended.")
             fail(operation, failureSignal, AuthErrorCodes.NO_USER, "No user signed in.")
             return null
         }
         if (currentUser.uid != uid) {
-            Log.e(TAG, "Another user signed in while the account picker was open.")
+            Log.e(TAG, "Another user signed in before the Google flow ended.")
             fail(
                 operation,
                 failureSignal,
                 AuthErrorCodes.USER_MISMATCH,
-                "The signed-in user changed while the account picker was open.",
+                "The signed-in user changed before the call ended.",
             )
             return null
         }
@@ -483,23 +484,15 @@ class Authentication(
         uid: String,
     ) {
         val currentUser =
-            userAfterPicker(uid, OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) ?: return
+            userWhoAsked(uid, OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) ?: return
         currentUser
             .reauthenticate(GoogleAuthProvider.getCredential(idToken, null))
             .addOnSuccessListener {
-                val godotUser = getCurrentFirebaseUser()
-                if (godotUser == null) {
-                    Log.e(TAG, "Re-authentication succeeded but user is null.")
-                    fail(
-                        OPERATION_REAUTHENTICATE_WITH_GOOGLE,
-                        SIGNAL_REAUTHENTICATE_FAILURE,
-                        AuthErrorCodes.UNKNOWN,
-                        "Re-authentication succeeded but user is null.",
-                    )
-                    return@addOnSuccessListener
-                }
+                val user =
+                    userWhoAsked(uid, OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE)
+                        ?: return@addOnSuccessListener
                 Log.d(TAG, "reauthenticate:success")
-                plugin.emitGodotSignal(SIGNAL_REAUTHENTICATE_SUCCESS, godotUser.getRawData())
+                plugin.emitGodotSignal(SIGNAL_REAUTHENTICATE_SUCCESS, GodotFirebaseUser(user).getRawData())
             }.addOnFailureListener { e ->
                 // A Google account other than the user's own fails here as user_mismatch.
                 Log.w(TAG, "reauthenticate:failure", e)
@@ -512,7 +505,7 @@ class Authentication(
         uid: String,
         generation: Int,
     ) {
-        val currentUser = userAfterPicker(uid, OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) ?: return
+        val currentUser = userWhoAsked(uid, OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) ?: return
         if (!currentUser.isAnonymous) {
             Log.e(TAG, "The user is no longer anonymous during linkWithGoogle.")
             fail(
@@ -526,21 +519,12 @@ class Authentication(
         val credential = GoogleAuthProvider.getCredential(idToken, null)
         currentUser
             .linkWithCredential(credential)
-            .addOnSuccessListener { authResult ->
-                val godotUser = getCurrentFirebaseUser()
-                if (godotUser == null) {
-                    Log.e(TAG, "linkWithCredential succeeded but user is null.")
-                    fail(
-                        OPERATION_LINK_ANONYMOUS_WITH_GOOGLE,
-                        SIGNAL_LINK_FAILURE,
-                        AuthErrorCodes.UNKNOWN,
-                        "Link succeeded but user is null.",
-                    )
-                    return@addOnSuccessListener
-                }
-                val uid = authResult.user?.uid
+            .addOnSuccessListener {
+                val user =
+                    userWhoAsked(uid, OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE)
+                        ?: return@addOnSuccessListener
                 Log.d(TAG, "linkWithCredential:success -> $uid")
-                plugin.emitGodotSignal(SIGNAL_LINK_SUCCESS, godotUser.getRawData())
+                plugin.emitGodotSignal(SIGNAL_LINK_SUCCESS, GodotFirebaseUser(user).getRawData())
             }.addOnFailureListener { e ->
                 Log.w(TAG, "linkWithCredential:failure", e)
                 // Kept before the failure goes out, so a game that hears it can already ask for it.
