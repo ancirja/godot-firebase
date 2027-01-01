@@ -126,8 +126,8 @@ extension Authentication {
 
 	// The user with this uid, who asked for a Google flow, if they are still signed in. Checked again
 	// after Google's sheet and after Firebase's answer, because the game can sign out or sign another
-	// user in during both. Reports the failure and returns nil then: the chosen Google account must
-	// reach only the user who asked, and a success must carry only their data.
+	// user in during both. Reports the failure and returns nil then: the chosen Google account and
+	// Firebase's answer must reach only the user who asked.
 	private func userWhoAsked(_ uid: String, _ operation: String, _ signal: FailureSignal) -> AuthUserProviding? {
 		guard let currentUser = auth.currentUser else {
 			NSLog("[\(Self.tag)] The user signed out before the Google flow ended.")
@@ -158,8 +158,7 @@ extension Authentication {
 				NSLog("[\(Self.tag)] reauthenticate:failure: \(error.localizedDescription)")
 				// A Google account other than the user's own fails here as user_mismatch. So does a sign-out
 				// before Firebase's answer, because its library compares with whoever is signed in by then.
-				let isMismatch = AuthErrorCodes.of(error) == AuthErrorCodes.userMismatch
-				if isMismatch, self.userWhoAsked(uid, Operation.reauthenticateWithGoogle, .reauthenticate) == nil {
+				if self.userWhoAsked(uid, Operation.reauthenticateWithGoogle, .reauthenticate) == nil {
 					return
 				}
 				self.fail(Operation.reauthenticateWithGoogle, .reauthenticate, error)
@@ -190,6 +189,12 @@ extension Authentication {
 			guard let self else { return }
 			if let error {
 				NSLog("[\(Self.tag)] linkWithCredential:failure: \(error.localizedDescription)")
+				// When Firebase's library signed the user out because of this failure, the failure says why
+				// nobody is signed in.
+				let signedOutByFirebase = self.auth.currentUser == nil && AuthErrorCodes.signsUserOut(error)
+				if !signedOutByFirebase, self.userWhoAsked(uid, Operation.linkAnonymousWithGoogle, .link) == nil {
+					return
+				}
 				// Kept before the failure goes out, so a game that hears it can already ask for it.
 				if AuthErrorCodes.of(error) == AuthErrorCodes.credentialAlreadyInUse {
 					let updated = (error as NSError).userInfo[AuthErrors.userInfoUpdatedCredentialKey]

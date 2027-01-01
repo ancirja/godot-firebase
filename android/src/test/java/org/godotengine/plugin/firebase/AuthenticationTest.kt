@@ -7,6 +7,7 @@ import android.app.Activity
 import android.content.res.Resources
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.OnSuccessListener
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
@@ -17,6 +18,7 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import io.mockk.CapturingSlot
 import io.mockk.clearAllMocks
 import io.mockk.every
 import io.mockk.mockk
@@ -1033,6 +1035,43 @@ class AuthenticationTest {
         }
 
         @Test
+        @DisplayName("reports a reload that failed after another user signed in as user_mismatch")
+        fun `reports no failed reload to another user`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            val failure = slot<OnFailureListener>()
+            reauthenticateUntilReloaded(user, failure)
+            signInAs(Fixtures.mockFirebaseUser(uid = "uid-other"))
+
+            failure.captured.onFailure(FirebaseNetworkException("Offline"))
+
+            val message = "The signed-in user changed before the call ended."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+        }
+
+        @Test
+        @DisplayName("reports a user whom Firebase signed out during the reload with Firebase's code")
+        fun `reports why the reload signed the user out`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            val failure = slot<OnFailureListener>()
+            reauthenticateUntilReloaded(user, failure)
+            signOutState()
+
+            failure.captured.onFailure(FirebaseAuthException("ERROR_USER_TOKEN_EXPIRED", "Expired"))
+
+            verifyReported(
+                authError("reauthenticate_with_google", "user_token_expired", "Expired"),
+                "reauthenticate_failure",
+                "Expired",
+            )
+        }
+
+        @Test
         @DisplayName("reports a re-authentication that Firebase refuses with Firebase's code")
         fun `reports a refused reauthentication`() {
             val user = signInLinkedTo(chosenAccount.accountId)
@@ -1122,6 +1161,23 @@ class AuthenticationTest {
             verify(exactly = 0) { mockPlugin.emitGodotSignal("reauthenticate_success", any()) }
         }
 
+        @Test
+        @DisplayName("reports a re-authentication refused after another user signed in as user_mismatch")
+        fun `reports no refused reauthentication to another user`() {
+            val refusal = slot<OnFailureListener>()
+            reauthenticateUntilFirebaseAnswers(refusal)
+            signInAs(Fixtures.mockFirebaseUser(uid = "uid-other"))
+
+            refusal.captured.onFailure(FirebaseNetworkException("Offline"))
+
+            val message = "The signed-in user changed before the call ended."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+        }
+
         private fun signInLinkedTo(accountId: String): FirebaseUser {
             val user = Fixtures.mockFirebaseUser()
             linkToGoogle(user, accountId)
@@ -1138,22 +1194,27 @@ class AuthenticationTest {
         }
 
         /** Starts a re-authentication that waits for [user]'s reload; returns what takes its answer. */
-        private fun reauthenticateUntilReloaded(user: FirebaseUser): OnSuccessListener<Void?> {
-            val listener = slot<OnSuccessListener<Void?>>()
-            every { user.reload() } returns Fixtures.pendingTask(listener)
+        private fun reauthenticateUntilReloaded(
+            user: FirebaseUser,
+            failure: CapturingSlot<OnFailureListener> = slot(),
+        ): OnSuccessListener<Void?> {
+            val success = slot<OnSuccessListener<Void?>>()
+            every { user.reload() } returns Fixtures.pendingTask(success, failure)
             googleIdTokens.result = chosenAccount
             authentication.reauthenticateWithGoogle()
-            return listener.captured
+            return success.captured
         }
 
         /** Starts a re-authentication that Firebase hasn't answered yet; returns what takes the answer. */
-        private fun reauthenticateUntilFirebaseAnswers(): OnSuccessListener<Void?> {
+        private fun reauthenticateUntilFirebaseAnswers(
+            refusal: CapturingSlot<OnFailureListener> = slot(),
+        ): OnSuccessListener<Void?> {
             val user = signInLinkedTo(chosenAccount.accountId)
-            val listener = slot<OnSuccessListener<Void?>>()
-            every { user.reauthenticate(any()) } returns Fixtures.pendingTask(listener)
+            val success = slot<OnSuccessListener<Void?>>()
+            every { user.reauthenticate(any()) } returns Fixtures.pendingTask(success, refusal)
             googleIdTokens.result = chosenAccount
             authentication.reauthenticateWithGoogle()
-            return listener.captured
+            return success.captured
         }
     }
 
@@ -1304,11 +1365,28 @@ class AuthenticationTest {
         }
 
         @Test
-        @DisplayName("keeps nothing from a refusal that arrives after a sign-out")
-        fun `ignores a refusal answered after a sign-out`() {
+        @DisplayName("keeps nothing from a refusal that arrives in the middle of a sign-out")
+        fun `ignores a refusal answered during a sign-out`() {
+            val answer = slot<OnFailureListener>()
+            every { anonymousUser.linkWithCredential(any()) } returns Fixtures.pendingTask(slot(), answer)
+            authentication.linkAnonymousWithGoogle()
+            // sign_out() runs on Godot's render thread while Firebase answers on the UI thread, so the
+            // user can still be signed in when the answer arrives.
+            val refusal = inUse(updatedCredential)
+            every { mockFirebaseAuth.signOut() } answers { answer.captured.onFailure(refusal) }
+
+            authentication.signOut()
+
+            assertFalse(authentication.hasPendingCredential())
+        }
+
+        @Test
+        @DisplayName("keeps nothing from a refusal that arrives after another Google flow started")
+        fun `ignores a refusal answered after another google flow started`() {
             val refused = Fixtures.failureTask<AuthResult>(inUse(updatedCredential))
             every { anonymousUser.linkWithCredential(any()) } answers {
-                authentication.signOut()
+                googleIdTokens.result = null
+                authentication.signInWithGoogle()
                 refused
             }
 
@@ -1611,14 +1689,77 @@ class AuthenticationTest {
             verify(exactly = 0) { mockPlugin.emitGodotSignal("link_with_google_success", any()) }
         }
 
+        @ParameterizedTest(name = "another user signed in: {0}")
+        @ValueSource(strings = ["ERROR_CREDENTIAL_ALREADY_IN_USE", "ERROR_USER_DISABLED"])
+        @DisplayName("reports a link refused after another user signed in as user_mismatch, without its credential")
+        fun `reports no refused link to another user`(firebaseCode: String) {
+            val refusal = slot<OnFailureListener>()
+            linkUntilFirebaseAnswers(Fixtures.mockAnonymousFirebaseUser(), refusal)
+            signInAs(Fixtures.mockFirebaseUser(uid = "uid-other"))
+
+            refusal.captured.onFailure(FirebaseAuthException(firebaseCode, "Refused"))
+
+            val message = "The signed-in user changed before the call ended."
+            verifyReported(
+                authError("link_anonymous_with_google", "user_mismatch", message),
+                "link_with_google_failure",
+                message,
+            )
+            assertFalse(authentication.hasPendingCredential())
+        }
+
+        @Test
+        @DisplayName("reports a link refused after the user signed out as no_user, without its credential")
+        fun `reports no refused link once the user signed out`() {
+            val refusal = slot<OnFailureListener>()
+            linkUntilFirebaseAnswers(Fixtures.mockAnonymousFirebaseUser(), refusal)
+            signOutState()
+
+            refusal.captured.onFailure(FirebaseAuthException("ERROR_CREDENTIAL_ALREADY_IN_USE", "In use"))
+
+            verifyReported(
+                authError("link_anonymous_with_google", "no_user", "No user signed in."),
+                "link_with_google_failure",
+                "No user signed in.",
+            )
+            assertFalse(authentication.hasPendingCredential())
+        }
+
+        @ParameterizedTest(name = "signed out by Firebase: {0}")
+        @CsvSource(
+            "ERROR_USER_DISABLED, user_disabled",
+            "ERROR_USER_NOT_FOUND, user_not_found",
+            "ERROR_USER_TOKEN_EXPIRED, user_token_expired",
+        )
+        @DisplayName("reports a user whom Firebase signed out during the link with Firebase's code")
+        fun `reports why the link signed the user out`(
+            firebaseCode: String,
+            code: String,
+        ) {
+            val refusal = slot<OnFailureListener>()
+            linkUntilFirebaseAnswers(Fixtures.mockAnonymousFirebaseUser(), refusal)
+            signOutState()
+
+            refusal.captured.onFailure(FirebaseAuthException(firebaseCode, "Signed out"))
+
+            verifyReported(
+                authError("link_anonymous_with_google", code, "Signed out"),
+                "link_with_google_failure",
+                "Signed out",
+            )
+        }
+
         /** Starts a link of [user] that Firebase hasn't answered yet; returns what takes the answer. */
-        private fun linkUntilFirebaseAnswers(user: FirebaseUser): OnSuccessListener<AuthResult> {
+        private fun linkUntilFirebaseAnswers(
+            user: FirebaseUser,
+            refusal: CapturingSlot<OnFailureListener> = slot(),
+        ): OnSuccessListener<AuthResult> {
             signInAs(user)
-            val listener = slot<OnSuccessListener<AuthResult>>()
-            every { user.linkWithCredential(any()) } returns Fixtures.pendingTask(listener)
+            val success = slot<OnSuccessListener<AuthResult>>()
+            every { user.linkWithCredential(any()) } returns Fixtures.pendingTask(success, refusal)
             googleIdTokens.result = chosenAccount
             authentication.linkAnonymousWithGoogle()
-            return listener.captured
+            return success.captured
         }
 
         @Test

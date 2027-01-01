@@ -488,7 +488,7 @@ class Authentication(
     // The user with this uid, who asked for a Google flow, if they are still signed in. Checked again
     // after the account picker and after Firebase's answer, because the game can sign out or sign
     // another user in during both. Reports the failure and returns null then: the chosen Google
-    // account must reach only the user who asked, and a success must carry only their data.
+    // account and Firebase's answer must reach only the user who asked.
     private fun userWhoAsked(
         uid: String,
         operation: String,
@@ -513,6 +513,20 @@ class Authentication(
         return currentUser
     }
 
+    // Whether Firebase's refusal still concerns the user who asked for the Google flow. It doesn't once
+    // they signed out or another user signed in: userWhoAsked reports that instead. It does when
+    // Firebase's library signed the user out because of it: the refusal says why nobody is signed in.
+    // The library signs out whoever is signed in by then, even when that isn't the user who asked.
+    private fun concernsUserWhoAsked(
+        refusal: Exception,
+        uid: String,
+        operation: String,
+        failureSignal: String,
+    ): Boolean {
+        val signedOutByFirebase = auth.currentUser == null && AuthErrorCodes.signsUserOut(refusal)
+        return signedOutByFirebase || userWhoAsked(uid, operation, failureSignal) != null
+    }
+
     private fun reauthenticate(
         account: GoogleIdTokenResult.Token,
         uid: String,
@@ -535,7 +549,7 @@ class Authentication(
                 reauthenticateIfLinked(reloadedUser, account)
             }.addOnFailureListener { e ->
                 Log.w(TAG, "reload:failure", e)
-                fail(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE, e)
+                failReauthentication(uid, e)
             }
     }
 
@@ -567,8 +581,18 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_REAUTHENTICATE_SUCCESS, GodotFirebaseUser(user).getRawData())
             }.addOnFailureListener { e ->
                 Log.w(TAG, "reauthenticate:failure", e)
-                fail(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE, e)
+                failReauthentication(uid, e)
             }
+    }
+
+    private fun failReauthentication(
+        uid: String,
+        refusal: Exception,
+    ) {
+        val operation = OPERATION_REAUTHENTICATE_WITH_GOOGLE
+        if (concernsUserWhoAsked(refusal, uid, operation, SIGNAL_REAUTHENTICATE_FAILURE)) {
+            fail(operation, SIGNAL_REAUTHENTICATE_FAILURE, refusal)
+        }
     }
 
     // The ID of the user's Google account: Firebase links one at most. It lists the ID alone, but
@@ -606,6 +630,9 @@ class Authentication(
                 plugin.emitGodotSignal(SIGNAL_LINK_SUCCESS, GodotFirebaseUser(user).getRawData())
             }.addOnFailureListener { e ->
                 Log.w(TAG, "linkWithCredential:failure", e)
+                if (!concernsUserWhoAsked(e, uid, OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE)) {
+                    return@addOnFailureListener
+                }
                 // Kept before the failure goes out, so a game that hears it can already ask for it.
                 if (AuthErrorCodes.of(e) == AuthErrorCodes.CREDENTIAL_ALREADY_IN_USE) {
                     val refused = (e as? FirebaseAuthUserCollisionException)?.updatedCredential ?: credential

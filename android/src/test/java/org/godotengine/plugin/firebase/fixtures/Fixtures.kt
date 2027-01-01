@@ -164,16 +164,19 @@ object Fixtures {
     }
 
     /**
-     * Returns a [Task] that hasn't answered yet: it only puts the success listener
-     * in [listener], for the test to call later.
+     * Returns a [Task] that hasn't answered yet: it only puts its listeners in
+     * [onSuccess] and [onFailure], for the test to call one of them later.
      *
      * Use this to change the signed-in user while Firebase still works.
      */
-    inline fun <reified T> pendingTask(listener: CapturingSlot<OnSuccessListener<T>>): Task<T> {
+    inline fun <reified T> pendingTask(
+        onSuccess: CapturingSlot<OnSuccessListener<T>>,
+        onFailure: CapturingSlot<OnFailureListener> = slot(),
+    ): Task<T> {
         val task = mockk<Task<T>>(relaxed = true)
 
-        every { task.addOnSuccessListener(capture(listener)) } returns task
-        every { task.addOnFailureListener(any()) } returns task
+        every { task.addOnSuccessListener(capture(onSuccess)) } returns task
+        every { task.addOnFailureListener(capture(onFailure)) } returns task
 
         return task
     }

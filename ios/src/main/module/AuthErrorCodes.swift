@@ -75,6 +75,15 @@ enum AuthErrorCodes {
 		AuthErrorCode.userTokenExpired.rawValue: userTokenExpired
 	]
 
+	// Firebase's library signs the user out before it reports that their link
+	// failed with one of these.  invalidUserToken reports unknown.
+	private static let signingOut: Set<Int> = [
+		AuthErrorCode.userDisabled.rawValue,
+		AuthErrorCode.userNotFound.rawValue,
+		AuthErrorCode.userTokenExpired.rawValue,
+		AuthErrorCode.invalidUserToken.rawValue
+	]
+
 	/// The code for a failure that Google Sign-In or Firebase reported.  Both
 	/// deliver NSErrors, so the domain and code decide.
 	static func of(_ error: Error) -> String {
@@ -86,5 +95,12 @@ enum AuthErrorCodes {
 			return cancelled
 		}
 		return unknown
+	}
+
+	/// Whether Firebase's library signs the user out itself when their link
+	/// fails with this error.
+	static func signsUserOut(_ error: Error) -> Bool {
+		let nsError = error as NSError
+		return nsError.domain == AuthErrors.domain && signingOut.contains(nsError.code)
 	}
 }

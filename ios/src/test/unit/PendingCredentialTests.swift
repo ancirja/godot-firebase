@@ -12,7 +12,8 @@ import XCTest
 
 /// sign_in_with_pending_credential, and the Google credential that a link
 /// refused with credential_already_in_use keeps: kept before the refusal goes
-/// out, used once, and dropped by a sign-out or a new Google flow.
+/// out, only for the user who asked, used once, and dropped by a sign-out or a
+/// new Google flow.
 final class PendingCredentialTests: XCTestCase {
 
 	private var emitter: MockAuthenticationEmitter!
@@ -128,13 +129,54 @@ final class PendingCredentialTests: XCTestCase {
 		}
 	}
 
-	func test_keepsNothing_fromARefusalAnsweredAfterASignOut() {
-		anonymousUser.onLinkCallback = { [unowned self] in self.sut.signOut() }
+	func test_keepsNothing_fromARefusalAnsweredAfterAnotherGoogleFlowStarted() {
+		anonymousUser.onLinkCallback = { [unowned self] in
+			self.googleSignIn.holdsCompletions = true
+			self.sut.signInWithGoogle()
+		}
 
 		refuseLink(Fixtures.makeCredentialInUseError(updatedCredential: updatedCredential))
 
-		XCTAssertEqual(emitter.signOutSuccessValues, [true])
+		XCTAssertEqual(googleSignIn.pendingCompletions.count, 1)
 		XCTAssertFalse(sut.hasPendingCredential())
+	}
+
+	// -----------------------------------------------------------------------
+	// MARK: A link refused once another user, or nobody, is signed in
+	// -----------------------------------------------------------------------
+
+	func test_reportsUserMismatch_whenRefusedAfterAnotherUserSignedIn() {
+		for refusal in [Fixtures.makeCredentialInUseError(), Fixtures.makeAuthError(.userDisabled)] {
+			emitter.reset()
+
+			refuseLink(refusal, onceSignedInAs: Fixtures.makeVerifiedUser())
+
+			assertLinkFailed(code: "user_mismatch", message: "The signed-in user changed before the call ended.")
+			XCTAssertFalse(sut.hasPendingCredential())
+		}
+	}
+
+	func test_reportsNoUser_whenRefusedAfterTheUserSignedOut() {
+		refuseLink(Fixtures.makeCredentialInUseError(), onceSignedInAs: nil)
+
+		assertLinkFailed(code: "no_user", message: "No user signed in.")
+		XCTAssertFalse(sut.hasPendingCredential())
+	}
+
+	func test_reportsFirebasesCode_whenFirebaseSignedTheUserOut() {
+		let refusals: [(AuthErrorCode, String)] = [
+			(.userDisabled, "user_disabled"),
+			(.userNotFound, "user_not_found"),
+			(.userTokenExpired, "user_token_expired"),
+			(.invalidUserToken, "unknown")
+		]
+		for (refusal, code) in refusals {
+			emitter.reset()
+
+			refuseLink(Fixtures.makeAuthError(refusal, "Refused."), onceSignedInAs: nil)
+
+			assertLinkFailed(code: code, message: "Refused.")
+		}
 	}
 
 	// -----------------------------------------------------------------------
@@ -145,6 +187,14 @@ final class PendingCredentialTests: XCTestCase {
 	private func refuseLink(_ error: Error) {
 		anonymousUser.linkError = error
 		sut.linkAnonymousWithGoogle()
+	}
+
+	/// The same, but before Firebase answers `newUser` signs in or, when it is
+	/// nil, the anonymous user is signed out.
+	private func refuseLink(_ error: Error, onceSignedInAs newUser: MockAuthUser?) {
+		auth.currentUser = anonymousUser
+		anonymousUser.onLinkCallback = { [unowned self] in self.auth.currentUser = newUser }
+		refuseLink(error)
 	}
 
 	/// Checks that sign_in_with_pending_credential reported one auth_error, then
@@ -159,5 +209,19 @@ final class PendingCredentialTests: XCTestCase {
 		XCTAssertEqual(emitter.authErrors, [record], file: file, line: line)
 		XCTAssertEqual(emitter.signals, ["auth_error", "auth_failure"], file: file, line: line)
 		XCTAssertEqual(emitter.authFailureErrors, [message], file: file, line: line)
+	}
+
+	/// Checks that link_anonymous_with_google reported one auth_error, then failed
+	/// on link_with_google_failure with the same message.
+	private func assertLinkFailed(
+		code: String,
+		message: String,
+		file: StaticString = #filePath,
+		line: UInt = #line
+	) {
+		let record = AuthErrorRecord(operation: "link_anonymous_with_google", code: code, message: message)
+		XCTAssertEqual(emitter.authErrors, [record], file: file, line: line)
+		XCTAssertEqual(emitter.signals, ["auth_error", "link_with_google_failure"], file: file, line: line)
+		XCTAssertEqual(emitter.linkFailureErrors, [message], file: file, line: line)
 	}
 }

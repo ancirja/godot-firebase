@@ -76,6 +76,10 @@ object AuthErrorCodes {
             "ERROR_USER_TOKEN_EXPIRED" to USER_TOKEN_EXPIRED,
         )
 
+    // Firebase's library signs out whoever is signed in before it reports that a link, a
+    // re-authentication or a reload failed with one of these.
+    private val SIGNING_OUT = setOf(USER_DISABLED, USER_NOT_FOUND, USER_TOKEN_EXPIRED)
+
     /** The code for a failure that Credential Manager or Firebase reported. */
     fun of(error: Exception): String =
         when (error) {
@@ -87,4 +91,10 @@ object AuthErrorCodes {
             is FirebaseAuthException -> FIREBASE_AUTH_CODES[error.errorCode] ?: UNKNOWN
             else -> UNKNOWN
         }
+
+    /**
+     * Whether Firebase's library signs the user out itself when a link, a re-authentication or a
+     * reload fails with [error].
+     */
+    fun signsUserOut(error: Exception): Boolean = of(error) in SIGNING_OUT
 }
