@@ -331,10 +331,10 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | `sign_in(email: String, password: String)` | `void` | Signs in an existing user with email and password. Emits `auth_success` or `auth_failure`. |
 | `sign_in_with_google()` | `void` | Shows Google's account picker (Credential Manager on Android) and signs in with the chosen account. Emits `auth_success` or `auth_failure`. |
 | `sign_in_anonymously()` | `void` | Signs in the user anonymously. Emits `auth_success` or `auth_failure`. |
-| `link_anonymous_with_google()` | `void` | Links the currently signed-in anonymous account to a Google credential. Emits `link_with_google_success` or `link_with_google_failure`. When the Google account already belongs to another Firebase user (`credential_already_in_use`), keeps its credential for `sign_in_with_pending_credential()`. |
+| `link_anonymous_with_google()` | `void` | Links the currently signed-in anonymous account to a Google credential. Emits `link_with_google_success` or `link_with_google_failure`. When the Google account already belongs to another Firebase user (`credential_already_in_use`), keeps its credential for `sign_in_with_pending_credential()`. When the user signs out or another user signs in before Firebase answers, it fails with `no_user` or `user_mismatch` and keeps no credential, although Firebase may have linked the first user. Firebase signs out a user it no longer accepts (on Android, whoever is signed in by then): if nobody is signed in after that, the link fails with the reason, e.g. `user_not_found` or `user_token_expired`. |
 | `has_pending_credential()` | `bool` | Returns `true` while a credential is kept for `sign_in_with_pending_credential()`. It is kept until it is used, `sign_out()` is called, or another Google sign-in, link or re-authentication starts. |
 | `sign_in_with_pending_credential()` | `void` | Signs in to the Firebase user that owns the Google account a link found in use, without showing the account picker again. Emits `auth_success` or `auth_failure`; with no credential kept, it fails with `no_pending_credential`. |
-| `reauthenticate_with_google()` | `void` | Shows Google's account picker and signs the current user in again, as calls such as `delete_current_user()` need when the last sign-in is some time ago (`requires_recent_login`). Emits `reauthenticate_success` or `reauthenticate_failure`; a Google account other than the user's own fails with `user_mismatch`. |
+| `reauthenticate_with_google()` | `void` | Shows Google's account picker and signs the current user in again, as calls such as `delete_current_user()` need when the last sign-in is some time ago (`requires_recent_login`). Emits `reauthenticate_success` or `reauthenticate_failure`; a Google account that isn't linked to the user fails with `user_mismatch`, and the user stays signed in. On Android, a user without a linked Google account whom Firebase no longer accepts is signed out instead, e.g. with `user_token_expired`. |
 | `is_provider_available(provider_id: String)` | `bool` | Returns `true` when this app can sign in with the provider: `google.com` once Google sign-in is set up (see [Platform-Specific Notes](#platform-specific-notes)), `password` and `anonymous` always. A provider turned off in the Firebase console still fails with `operation_not_allowed`. |
 | `is_signed_in()` | `bool` | Returns `true` if a user is currently signed in, `false` otherwise. |
 | `get_current_user()` | `FirebaseUser` | Returns a `FirebaseUser` for the currently signed-in user, or `null` if no user is signed in. |
@@ -430,7 +430,7 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 
 | Code | Meaning |
 | :--- | :--- |
-| `cancelled` | The user closed the account picker. |
+| `cancelled` | The user closed the account picker. On Android, Google reports some setup mistakes the same way, e.g. a missing or wrong SHA-1 fingerprint: see [Platform-Specific Notes](#platform-specific-notes). |
 | `no_credential` | The device has no Google account to sign in with (Android only). |
 | `unavailable` | The device can't show the account picker (Android only). |
 | `not_configured` | Google sign-in isn't set up, e.g. the web client ID is missing on Android, or the client ID or its URL scheme on iOS. |
@@ -440,16 +440,16 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 | `email_already_in_use` | Another account uses the email address. |
 | `account_exists_with_different_credential` | An account with the same email address signs in another way. |
 | `requires_recent_login` | The call needs a recent sign-in, e.g. `delete_current_user()`. |
-| `user_mismatch` | The credential belongs to another user, e.g. `reauthenticate_with_google()` with another Google account, or another user signed in while the account picker was open. |
-| `operation_not_allowed` | The sign-in provider is turned off in the Firebase console. |
+| `user_mismatch` | The credential isn't the signed-in user's, e.g. `reauthenticate_with_google()` with another Google account, or the signed-in user changed before `link_anonymous_with_google()` or `reauthenticate_with_google()` ended. |
+| `operation_not_allowed` | The sign-in provider, or creating or deleting accounts, is turned off in the Firebase console. |
 | `invalid_credential` | The credential is malformed or has expired. With email enumeration protection on, the default for projects created since September 2023, it also stands for a wrong password or an unknown email address. |
-| `invalid_email` | The email address is malformed. |
-| `wrong_password` | The password is wrong (only without email enumeration protection). |
-| `weak_password` | The password is too weak. |
+| `invalid_email` | The email address is empty or malformed. |
+| `wrong_password` | The password is empty, or it is wrong (the latter only without email enumeration protection). |
+| `weak_password` | The new account's password is empty or too weak. |
 | `user_disabled` | The account is disabled. |
-| `user_not_found` | No account matches (only without email enumeration protection). |
+| `user_not_found` | The signed-in user no longer exists, or no account has the email address (the latter only without email enumeration protection). On iOS, `reauthenticate_with_google()` reports a user who no longer exists as `user_mismatch`. |
 | `user_token_expired` | The user's sign-in has expired: sign in again. |
-| `no_user` | The call needs a signed-in user. |
+| `no_user` | The call needs a signed-in user, who stays signed in until it ends. |
 | `not_anonymous` | Only an anonymous user can be linked. |
 | `already_signed_in` | `sign_in_anonymously()` needs nobody signed in. |
 | `no_pending_credential` | `sign_in_with_pending_credential()` found no credential kept. |
@@ -613,7 +613,7 @@ Main (Node)
 		- If you use the Realtime Database, create the database first and download the file afterwards, so that it contains the database URL (`firebase_url`)
    - For Google Sign-In, which uses Credential Manager and needs Google Play services on the device:
 		- Enable the Google provider under Authentication > Sign-in method
-		- Add the SHA-1 fingerprint of every key that signs your app (the debug keystore, your upload key and, with Play App Signing, the app signing key) in Project settings > Your apps
+		- Add the SHA-1 fingerprint of every key that signs your app (the debug keystore, your upload key and, with Play App Signing, the app signing key) in Project settings > Your apps. Without the fingerprint of the key that signed the installed build, the user can choose an account, but the call then fails with `cancelled`, usually with the message `[16] Account reauth failed.`
 		- Download `google-services.json` after these steps, so that it contains the web client ID (`default_web_client_id`). Without it, `sign_in_with_google()`, `link_anonymous_with_google()` and `reauthenticate_with_google()` fail with `Google Sign-In not initialized.`, and `is_provider_available("google.com")` returns `false`
 - **Troubleshooting:**
 - Logs: `adb logcat | grep 'godot'` (Linux), `adb.exe logcat | select-string "godot"` (Windows)

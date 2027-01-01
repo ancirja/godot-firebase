@@ -11,7 +11,8 @@ const MESSAGE_PROPERTY := &"message"
 
 # The codes, the same on Android and iOS. Any other failure reports UNKNOWN.
 
-## The user closed the account picker.
+## The user closed the account picker. On Android, Google reports some setup mistakes the same way, e.g. a
+## missing or wrong SHA-1 fingerprint.
 const CANCELLED := "cancelled"
 ## The device has no Google account to sign in with (Android only).
 const NO_CREDENTIAL := "no_credential"
@@ -27,21 +28,26 @@ const EMAIL_ALREADY_IN_USE := "email_already_in_use"
 const ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL := "account_exists_with_different_credential"
 ## The call needs a recent sign-in, e.g. deleting the user.
 const REQUIRES_RECENT_LOGIN := "requires_recent_login"
-## The credential belongs to another user, or another user signed in while the account picker was open.
+## The credential isn't the signed-in user's, or the signed-in user changed before the call ended.
 const USER_MISMATCH := "user_mismatch"
-## The sign-in provider is turned off in the Firebase console.
+## The sign-in provider, or creating or deleting accounts, is turned off in the Firebase console.
 const OPERATION_NOT_ALLOWED := "operation_not_allowed"
 ## Malformed or expired. With email enumeration protection on, also a wrong password or an unknown email address.
 const INVALID_CREDENTIAL := "invalid_credential"
+## Empty or malformed.
 const INVALID_EMAIL := "invalid_email"
-## Only without email enumeration protection; see [constant INVALID_CREDENTIAL].
+## The password is empty, or it is wrong. The latter only without email enumeration protection; see
+## [constant INVALID_CREDENTIAL].
 const WRONG_PASSWORD := "wrong_password"
+## The new account's password is empty or too weak.
 const WEAK_PASSWORD := "weak_password"
 const USER_DISABLED := "user_disabled"
-## Only without email enumeration protection; see [constant INVALID_CREDENTIAL].
+## The signed-in user no longer exists, or no account has the email address. The latter only without email
+## enumeration protection; see [constant INVALID_CREDENTIAL]. On iOS, a re-authentication reports a user who no
+## longer exists as [constant USER_MISMATCH].
 const USER_NOT_FOUND := "user_not_found"
 const USER_TOKEN_EXPIRED := "user_token_expired"
-## The call needs a signed-in user.
+## The call needs a signed-in user, who stays signed in until it ends.
 const NO_USER := "no_user"
 ## Only an anonymous user can be linked.
 const NOT_ANONYMOUS := "not_anonymous"

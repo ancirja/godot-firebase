@@ -276,17 +276,7 @@ import UIKit
 
 	@objc public func getCurrentUser() -> GodotFirebaseUser? {
 		guard let user = auth.currentUser else { return nil }
-		let godotUser = GodotFirebaseUser(
-			userId: user.uid,
-			name: user.displayName,
-			email: user.email,
-			photoUrl: user.photoURL?.absoluteString,
-			isEmailVerified: user.isEmailVerified,
-			isAnonymous: user.isAnonymous
-		)
-		// The SDK lists the providers in no fixed order; sorted, they match on every launch and on Android.
-		godotUser.providerIds = user.providerIDs.sorted()
-		return godotUser
+		return godotUser(user)
 	}
 
 	// MARK: deleteCurrentUser
@@ -317,6 +307,20 @@ import UIKit
 // MARK: - Private helpers
 
 extension Authentication {
+
+	func godotUser(_ user: AuthUserProviding) -> GodotFirebaseUser {
+		let godotUser = GodotFirebaseUser(
+			userId: user.uid,
+			name: user.displayName,
+			email: user.email,
+			photoUrl: user.photoURL?.absoluteString,
+			isEmailVerified: user.isEmailVerified,
+			isAnonymous: user.isAnonymous
+		)
+		// The SDK lists the providers in no fixed order; sorted, they match on every launch and on Android.
+		godotUser.providerIds = user.providerIDs.sorted()
+		return godotUser
+	}
 
 	// auth_error goes out before a call's own failure signals, so a game that listens to both
 	// has the code by the time the older signals arrive.

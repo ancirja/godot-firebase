@@ -103,10 +103,51 @@ final class ReauthenticationTests: XCTestCase {
 
 		assertFailed(
 			code: "user_mismatch",
-			message: "The signed-in user changed while the account picker was open."
+			message: "The signed-in user changed before the call ended."
 		)
 		XCTAssertTrue(user.reauthenticateCredentials.isEmpty)
 		XCTAssertTrue(otherUser.reauthenticateCredentials.isEmpty)
+	}
+
+	func test_reportsUserMismatch_whenAnotherUserSignedInBeforeFirebaseAnswered() {
+		user.onReauthenticateCallback = { self.auth.currentUser = Fixtures.makeVerifiedUser(uid: "uid-other") }
+
+		sut.reauthenticateWithGoogle()
+
+		assertFailed(
+			code: "user_mismatch",
+			message: "The signed-in user changed before the call ended."
+		)
+	}
+
+	func test_reportsNoUser_whenTheUserSignedOutBeforeFirebaseAnswered() {
+		user.onReauthenticateCallback = { self.auth.currentUser = nil }
+
+		sut.reauthenticateWithGoogle()
+
+		assertFailed(code: "no_user", message: "No user signed in.")
+	}
+
+	func test_reportsUserMismatch_whenRefusedAfterAnotherUserSignedIn() {
+		user.onReauthenticateCallback = { self.auth.currentUser = Fixtures.makeVerifiedUser(uid: "uid-other") }
+		user.reauthenticateError = Fixtures.makeAuthError(.networkError, "Offline.")
+
+		sut.reauthenticateWithGoogle()
+
+		assertFailed(
+			code: "user_mismatch",
+			message: "The signed-in user changed before the call ended."
+		)
+	}
+
+	/// What Firebase's library answers after a sign-out: it finds nobody where the user was.
+	func test_reportsNoUser_whenFirebaseTakesASignOutForAMismatch() {
+		user.onReauthenticateCallback = { self.auth.currentUser = nil }
+		user.reauthenticateError = Fixtures.makeAuthError(.userMismatch, "Mismatch.")
+
+		sut.reauthenticateWithGoogle()
+
+		assertFailed(code: "no_user", message: "No user signed in.")
 	}
 
 	// -----------------------------------------------------------------------

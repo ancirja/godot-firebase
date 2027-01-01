@@ -33,7 +33,8 @@ enum AuthErrorCodes {
 	static let requiresRecentLogin = "requires_recent_login"
 	static let userMismatch = "user_mismatch"
 
-	/// The sign-in provider is turned off in the Firebase console.
+	/// The sign-in provider, or creating or deleting accounts, is turned off in
+	/// the Firebase console.
 	static let operationNotAllowed = "operation_not_allowed"
 
 	static let invalidCredential = "invalid_credential"
@@ -44,7 +45,7 @@ enum AuthErrorCodes {
 	static let userNotFound = "user_not_found"
 	static let userTokenExpired = "user_token_expired"
 
-	// The plugin's own checks before it calls Firebase.
+	// Found by the plugin itself, not reported by Firebase.
 	static let noUser = "no_user"
 	static let notAnonymous = "not_anonymous"
 	static let alreadySignedIn = "already_signed_in"
@@ -63,13 +64,24 @@ enum AuthErrorCodes {
 		AuthErrorCode.requiresRecentLogin.rawValue: requiresRecentLogin,
 		AuthErrorCode.userMismatch.rawValue: userMismatch,
 		AuthErrorCode.operationNotAllowed.rawValue: operationNotAllowed,
+		AuthErrorCode.adminRestrictedOperation.rawValue: operationNotAllowed,
 		AuthErrorCode.invalidCredential.rawValue: invalidCredential,
 		AuthErrorCode.invalidEmail.rawValue: invalidEmail,
+		AuthErrorCode.missingEmail.rawValue: invalidEmail,
 		AuthErrorCode.wrongPassword.rawValue: wrongPassword,
 		AuthErrorCode.weakPassword.rawValue: weakPassword,
 		AuthErrorCode.userDisabled.rawValue: userDisabled,
 		AuthErrorCode.userNotFound.rawValue: userNotFound,
 		AuthErrorCode.userTokenExpired.rawValue: userTokenExpired
+	]
+
+	// Firebase's library signs the user out before it reports that their link
+	// failed with one of these.  invalidUserToken reports unknown.
+	private static let signingOut: Set<Int> = [
+		AuthErrorCode.userDisabled.rawValue,
+		AuthErrorCode.userNotFound.rawValue,
+		AuthErrorCode.userTokenExpired.rawValue,
+		AuthErrorCode.invalidUserToken.rawValue
 	]
 
 	/// The code for a failure that Google Sign-In or Firebase reported.  Both
@@ -83,5 +95,12 @@ enum AuthErrorCodes {
 			return cancelled
 		}
 		return unknown
+	}
+
+	/// Whether Firebase's library signs the user out itself when their link
+	/// fails with this error.
+	static func signsUserOut(_ error: Error) -> Bool {
+		let nsError = error as NSError
+		return nsError.domain == AuthErrors.domain && signingOut.contains(nsError.code)
 	}
 }

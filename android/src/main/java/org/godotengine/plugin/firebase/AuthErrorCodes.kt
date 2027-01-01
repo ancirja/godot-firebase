@@ -16,7 +16,8 @@ import com.google.firebase.auth.FirebaseAuthException
  * stand for. Any other failure reports [UNKNOWN]; its message keeps the native text.
  */
 object AuthErrorCodes {
-    // The user closed the account picker.
+    // The user closed the account picker. Google reports some setup mistakes the same way, e.g. a
+    // missing or wrong SHA-1 fingerprint.
     const val CANCELLED = "cancelled"
 
     // The device has no account to sign in with.
@@ -36,7 +37,7 @@ object AuthErrorCodes {
     const val REQUIRES_RECENT_LOGIN = "requires_recent_login"
     const val USER_MISMATCH = "user_mismatch"
 
-    // The sign-in provider is turned off in the Firebase console.
+    // The sign-in provider, or creating or deleting accounts, is turned off in the Firebase console.
     const val OPERATION_NOT_ALLOWED = "operation_not_allowed"
 
     const val INVALID_CREDENTIAL = "invalid_credential"
@@ -47,7 +48,7 @@ object AuthErrorCodes {
     const val USER_NOT_FOUND = "user_not_found"
     const val USER_TOKEN_EXPIRED = "user_token_expired"
 
-    // The plugin's own checks before it calls Firebase.
+    // Found by the plugin itself, not reported by Firebase.
     const val NO_USER = "no_user"
     const val NOT_ANONYMOUS = "not_anonymous"
     const val ALREADY_SIGNED_IN = "already_signed_in"
@@ -64,14 +65,20 @@ object AuthErrorCodes {
             "ERROR_REQUIRES_RECENT_LOGIN" to REQUIRES_RECENT_LOGIN,
             "ERROR_USER_MISMATCH" to USER_MISMATCH,
             "ERROR_OPERATION_NOT_ALLOWED" to OPERATION_NOT_ALLOWED,
+            "ERROR_ADMIN_RESTRICTED_OPERATION" to OPERATION_NOT_ALLOWED,
             "ERROR_INVALID_CREDENTIAL" to INVALID_CREDENTIAL,
             "ERROR_INVALID_EMAIL" to INVALID_EMAIL,
+            "ERROR_MISSING_EMAIL" to INVALID_EMAIL,
             "ERROR_WRONG_PASSWORD" to WRONG_PASSWORD,
             "ERROR_WEAK_PASSWORD" to WEAK_PASSWORD,
             "ERROR_USER_DISABLED" to USER_DISABLED,
             "ERROR_USER_NOT_FOUND" to USER_NOT_FOUND,
             "ERROR_USER_TOKEN_EXPIRED" to USER_TOKEN_EXPIRED,
         )
+
+    // Firebase's library signs out whoever is signed in before it reports that a link, a
+    // re-authentication or a reload failed with one of these.
+    private val SIGNING_OUT = setOf(USER_DISABLED, USER_NOT_FOUND, USER_TOKEN_EXPIRED)
 
     /** The code for a failure that Credential Manager or Firebase reported. */
     fun of(error: Exception): String =
@@ -84,4 +91,10 @@ object AuthErrorCodes {
             is FirebaseAuthException -> FIREBASE_AUTH_CODES[error.errorCode] ?: UNKNOWN
             else -> UNKNOWN
         }
+
+    /**
+     * Whether Firebase's library signs the user out itself when a link, a re-authentication or a
+     * reload fails with [error].
+     */
+    fun signsUserOut(error: Exception): Boolean = of(error) in SIGNING_OUT
 }

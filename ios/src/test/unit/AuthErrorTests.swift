@@ -393,7 +393,7 @@ final class AuthErrorTests: XCTestCase {
 	}
 }
 
-// MARK: - Another user after the sheet
+// MARK: - Another user, or none, before a link ends
 
 extension AuthErrorTests {
 
@@ -423,13 +423,40 @@ extension AuthErrorTests {
 		assertFailed(
 			"link_anonymous_with_google",
 			code: "user_mismatch",
-			message: "The signed-in user changed while the account picker was open.",
+			message: "The signed-in user changed before the call ended.",
 			on: .link,
 			file: file,
 			line: line
 		)
 		XCTAssertTrue(anonUser.linkCredentials.isEmpty, file: file, line: line)
 		XCTAssertTrue(otherUser.linkCredentials.isEmpty, file: file, line: line)
+	}
+
+	func test_linkAnonymousWithGoogle_reportsUserMismatch_whenAnotherUserSignsInBeforeFirebaseAnswers() {
+		linkAnonymousUser(changingTheUserTo: Fixtures.makeVerifiedUser())
+
+		assertFailed(
+			"link_anonymous_with_google",
+			code: "user_mismatch",
+			message: "The signed-in user changed before the call ended.",
+			on: .link
+		)
+	}
+
+	func test_linkAnonymousWithGoogle_reportsNoUser_whenTheUserSignsOutBeforeFirebaseAnswers() {
+		linkAnonymousUser(changingTheUserTo: nil)
+
+		assertFailed("link_anonymous_with_google", code: "no_user", message: "No user signed in.", on: .link)
+	}
+
+	/// Links an anonymous user.  Before Firebase answers that the link succeeded,
+	/// `otherUser` signs in or, when it is nil, the anonymous user signs out.
+	private func linkAnonymousUser(changingTheUserTo otherUser: MockAuthUser?) {
+		let anonUser = Fixtures.makeAnonymousUser()
+		auth.currentUser = anonUser
+		anonUser.onLinkCallback = { self.auth.currentUser = otherUser }
+
+		sut.linkAnonymousWithGoogle()
 	}
 }
 
