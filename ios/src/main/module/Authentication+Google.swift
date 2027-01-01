@@ -209,9 +209,11 @@ extension Authentication {
 		}
 	}
 
-	// Each request carries its own operation, failure signal and continuation,
-	// so a link whose sheet is still open can never turn into a sign-in, or the
-	// other way round.
+	// Each request carries its own operation, failure signal and continuation, so
+	// the plugin can't mix them up. Google Sign-In itself remembers only the newest
+	// request: an earlier one that hasn't ended never answers, and the account
+	// chosen for it can go to the newer one. That's why the README asks for one at
+	// a time.
 	private func requestGoogleTokens(
 		_ operation: String,
 		_ signal: FailureSignal,

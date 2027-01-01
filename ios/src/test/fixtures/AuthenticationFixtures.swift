@@ -305,7 +305,8 @@ final class MockGoogleSignIn: GoogleSignInProviding {
 	var prepareProblem: String?
 
 	/// When true, signIn keeps its completion in pendingCompletions instead of
-	/// calling it, like a sheet that is still open.
+	/// calling it, like a sheet that is still open.  It keeps every completion,
+	/// while GIDSignIn remembers only the newest.
 	var holdsCompletions = false
 
 	private(set) var pendingCompletions: [(String?, String, Error?) -> Void] = []

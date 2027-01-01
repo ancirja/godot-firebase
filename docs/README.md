@@ -325,6 +325,8 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 
 ### FirebaseAuth Methods
 
+`sign_in_with_google()`, `link_anonymous_with_google()` and `reauthenticate_with_google()` show Google's account picker. Start one of them at a time, and wait for its success or failure signal before you start another. On iOS, Google Sign-In remembers only the newest call: an earlier one that is still waiting for Google never answers, and the account chosen for it can go to the newer call.
+
 | Method | Returns | Description |
 | :--- | :---: | :--- |
 | `create_user(email: String, password: String)` | `void` | Creates a new Firebase user account with the given email and password. Emits `auth_success` or `auth_failure`. |
