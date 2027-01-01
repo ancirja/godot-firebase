@@ -443,9 +443,9 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 | `user_mismatch` | The credential isn't the signed-in user's, e.g. `reauthenticate_with_google()` with another Google account, or the signed-in user changed before `link_anonymous_with_google()` or `reauthenticate_with_google()` ended. |
 | `operation_not_allowed` | The sign-in provider, or creating or deleting accounts, is turned off in the Firebase console. |
 | `invalid_credential` | The credential is malformed or has expired. With email enumeration protection on, the default for projects created since September 2023, it also stands for a wrong password or an unknown email address. |
-| `invalid_email` | The email address is malformed. |
-| `wrong_password` | The password is wrong (only without email enumeration protection). |
-| `weak_password` | The password is too weak. |
+| `invalid_email` | The email address is empty or malformed. |
+| `wrong_password` | The password is empty, or it is wrong (the latter only without email enumeration protection). |
+| `weak_password` | The new account's password is empty or too weak. |
 | `user_disabled` | The account is disabled. |
 | `user_not_found` | The signed-in user no longer exists, or no account has the email address (the latter only without email enumeration protection). On iOS, `reauthenticate_with_google()` reports a user who no longer exists as `user_mismatch`. |
 | `user_token_expired` | The user's sign-in has expired: sign in again. |

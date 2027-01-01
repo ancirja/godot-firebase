@@ -45,6 +45,7 @@ class AuthErrorCodesTest {
         "ERROR_ADMIN_RESTRICTED_OPERATION, operation_not_allowed",
         "ERROR_INVALID_CREDENTIAL, invalid_credential",
         "ERROR_INVALID_EMAIL, invalid_email",
+        "ERROR_MISSING_EMAIL, invalid_email",
         "ERROR_WRONG_PASSWORD, wrong_password",
         "ERROR_WEAK_PASSWORD, weak_password",
         "ERROR_USER_DISABLED, user_disabled",

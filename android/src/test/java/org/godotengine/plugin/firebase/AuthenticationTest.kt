@@ -39,6 +39,7 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 /**
@@ -71,6 +72,9 @@ class AuthenticationTest {
 
     /** What the account picker answers once the user has chosen a Google account. */
     private val chosenAccount = GoogleIdTokenResult.Token("google-id-token", "google-account-id")
+
+    /** What Firebase's library throws at once for an empty email address or password. */
+    private val emptyValueError = IllegalArgumentException("Given String is empty or null")
 
     // -------------------------------------------------------------------------
     // Lifecycle
@@ -327,6 +331,26 @@ class AuthenticationTest {
                 )
             }
         }
+
+        @ParameterizedTest
+        @CsvSource(
+            "new@example.com, '', weak_password, The password is empty.",
+            "'', password, invalid_email, The email address is empty.",
+            "'', '', weak_password, The password is empty.",
+        )
+        @DisplayName("emits auth_error and auth_failure for an empty email address or password")
+        fun `fails for an empty value`(
+            email: String,
+            password: String,
+            code: String,
+            message: String,
+        ) {
+            every { mockFirebaseAuth.createUserWithEmailAndPassword(any(), any()) } throws emptyValueError
+
+            authentication.createUser(email, password)
+
+            verifyReported(authError("create_user", code, message), "auth_failure", message)
+        }
     }
 
     // =========================================================================
@@ -378,6 +402,26 @@ class AuthenticationTest {
                     "Authentication succeeded but user is null.",
                 )
             }
+        }
+
+        @ParameterizedTest
+        @CsvSource(
+            "user@example.com, '', wrong_password, The password is empty.",
+            "'', password, invalid_email, The email address is empty.",
+            "'', '', wrong_password, The password is empty.",
+        )
+        @DisplayName("emits auth_error and auth_failure for an empty email address or password")
+        fun `fails for an empty value`(
+            email: String,
+            password: String,
+            code: String,
+            message: String,
+        ) {
+            every { mockFirebaseAuth.signInWithEmailAndPassword(any(), any()) } throws emptyValueError
+
+            authentication.signIn(email, password)
+
+            verifyReported(authError("sign_in", code, message), "auth_failure", message)
         }
     }
 
@@ -580,6 +624,27 @@ class AuthenticationTest {
                 mockPlugin.emitGodotSignal(
                     "auth_failure",
                     "Failed to send password reset email: Invalid email",
+                )
+            }
+        }
+
+        @Test
+        @DisplayName("reports invalid_email before password_reset_sent and auth_failure for an empty email address")
+        fun `fails for an empty email address`() {
+            every { mockFirebaseAuth.sendPasswordResetEmail(any()) } throws emptyValueError
+
+            authentication.sendPasswordResetEmail("")
+
+            verify(exactly = 3) { mockPlugin.emitGodotSignal(any(), any()) }
+            verifyOrder {
+                mockPlugin.emitGodotSignal(
+                    "auth_error",
+                    authError("send_password_reset_email", "invalid_email", "The email address is empty."),
+                )
+                mockPlugin.emitGodotSignal("password_reset_sent", false)
+                mockPlugin.emitGodotSignal(
+                    "auth_failure",
+                    "Failed to send password reset email: The email address is empty.",
                 )
             }
         }

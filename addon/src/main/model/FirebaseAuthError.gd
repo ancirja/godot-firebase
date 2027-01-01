@@ -33,9 +33,12 @@ const USER_MISMATCH := "user_mismatch"
 const OPERATION_NOT_ALLOWED := "operation_not_allowed"
 ## Malformed or expired. With email enumeration protection on, also a wrong password or an unknown email address.
 const INVALID_CREDENTIAL := "invalid_credential"
+## Empty or malformed.
 const INVALID_EMAIL := "invalid_email"
-## Only without email enumeration protection; see [constant INVALID_CREDENTIAL].
+## The password is empty, or it is wrong. The latter only without email enumeration protection; see
+## [constant INVALID_CREDENTIAL].
 const WRONG_PASSWORD := "wrong_password"
+## The new account's password is empty or too weak.
 const WEAK_PASSWORD := "weak_password"
 const USER_DISABLED := "user_disabled"
 ## The signed-in user no longer exists, or no account has the email address. The latter only without email

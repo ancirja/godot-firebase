@@ -51,6 +51,12 @@ class Authentication(
 
         // Firebase names no provider for anonymous sign-in; is_provider_available takes this one.
         private const val PROVIDER_ANONYMOUS = "anonymous"
+
+        // Firebase's library throws for an empty value instead of failing the call's task, and Godot
+        // clears the exception, so the game would get no signal. The plugin refuses empty values
+        // before that, with the codes that Firebase's iOS library gives them.
+        private const val EMPTY_EMAIL = "The email address is empty."
+        private const val EMPTY_PASSWORD = "The password is empty."
     }
 
     // Set on the main thread by init(); read by calls that arrive on Godot's render thread.
@@ -93,6 +99,16 @@ class Authentication(
         password: String,
     ) {
         Log.d(TAG, "Creating user with email: $email")
+        if (password.isEmpty()) {
+            Log.e(TAG, EMPTY_PASSWORD)
+            fail(OPERATION_CREATE_USER, SIGNAL_AUTH_FAILURE, AuthErrorCodes.WEAK_PASSWORD, EMPTY_PASSWORD)
+            return
+        }
+        if (email.isEmpty()) {
+            Log.e(TAG, EMPTY_EMAIL)
+            fail(OPERATION_CREATE_USER, SIGNAL_AUTH_FAILURE, AuthErrorCodes.INVALID_EMAIL, EMPTY_EMAIL)
+            return
+        }
         auth
             .createUserWithEmailAndPassword(email, password)
             .addOnSuccessListener {
@@ -196,6 +212,16 @@ class Authentication(
         password: String,
     ) {
         Log.d(TAG, "Signing in with email: $email")
+        if (password.isEmpty()) {
+            Log.e(TAG, EMPTY_PASSWORD)
+            fail(OPERATION_SIGN_IN, SIGNAL_AUTH_FAILURE, AuthErrorCodes.WRONG_PASSWORD, EMPTY_PASSWORD)
+            return
+        }
+        if (email.isEmpty()) {
+            Log.e(TAG, EMPTY_EMAIL)
+            fail(OPERATION_SIGN_IN, SIGNAL_AUTH_FAILURE, AuthErrorCodes.INVALID_EMAIL, EMPTY_EMAIL)
+            return
+        }
         auth
             .signInWithEmailAndPassword(email, password)
             .addOnSuccessListener {
@@ -315,6 +341,13 @@ class Authentication(
 
     fun sendPasswordResetEmail(email: String) {
         Log.d(TAG, "Sending password reset email to: $email.")
+        if (email.isEmpty()) {
+            Log.e(TAG, EMPTY_EMAIL)
+            reportError(OPERATION_SEND_PASSWORD_RESET_EMAIL, AuthErrorCodes.INVALID_EMAIL, EMPTY_EMAIL)
+            plugin.emitGodotSignal(SIGNAL_PASSWORD_RESET_SENT, false)
+            plugin.emitGodotSignal(SIGNAL_AUTH_FAILURE, "Failed to send password reset email: $EMPTY_EMAIL")
+            return
+        }
         auth
             .sendPasswordResetEmail(email)
             .addOnSuccessListener {

@@ -67,6 +67,7 @@ enum AuthErrorCodes {
 		AuthErrorCode.adminRestrictedOperation.rawValue: operationNotAllowed,
 		AuthErrorCode.invalidCredential.rawValue: invalidCredential,
 		AuthErrorCode.invalidEmail.rawValue: invalidEmail,
+		AuthErrorCode.missingEmail.rawValue: invalidEmail,
 		AuthErrorCode.wrongPassword.rawValue: wrongPassword,
 		AuthErrorCode.weakPassword.rawValue: weakPassword,
 		AuthErrorCode.userDisabled.rawValue: userDisabled,

@@ -29,6 +29,7 @@ final class AuthErrorCodesTests: XCTestCase {
 			(.adminRestrictedOperation, "operation_not_allowed"),
 			(.invalidCredential, "invalid_credential"),
 			(.invalidEmail, "invalid_email"),
+			(.missingEmail, "invalid_email"),
 			(.wrongPassword, "wrong_password"),
 			(.weakPassword, "weak_password"),
 			(.userDisabled, "user_disabled"),
