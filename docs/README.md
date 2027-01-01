@@ -613,6 +613,8 @@ Main (Node)
 		- Enable the Google provider under Authentication > Sign-in method
 		- Add the SHA-1 fingerprint of every key that signs your app (the debug keystore, your upload key and, with Play App Signing, the app signing key) in Project settings > Your apps. Without the fingerprint of the key that signed the installed build, the user can choose an account, but the call then fails with `cancelled`, usually with the message `[16] Account reauth failed.`
 		- Download `google-services.json` after these steps, so that it contains the web client ID (`default_web_client_id`). Without it, `sign_in_with_google()`, `link_anonymous_with_google()` and `reauthenticate_with_google()` fail with `Google Sign-In not initialized.`, and `is_provider_available("google.com")` returns `false`
+- The library behind Google Sign-In adds two permissions to your app, `USE_BIOMETRIC` and `USE_FINGERPRINT`, even if you don't use Google Sign-In. Android grants them without asking the user
+   - Only password managers need them. If your game doesn't use them itself, you can remove them: return `<uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />`, and the same for `USE_FINGERPRINT`, from `_get_android_manifest_element_contents()` of an `EditorExportPlugin` whose `_supports_platform()` returns `true` for Android
 - **Troubleshooting:**
 - Logs: `adb logcat | grep 'godot'` (Linux), `adb.exe logcat | select-string "godot"` (Windows)
 - You may find the following resources helpful:
