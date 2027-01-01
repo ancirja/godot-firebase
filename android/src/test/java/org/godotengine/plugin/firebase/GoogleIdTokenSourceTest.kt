@@ -30,17 +30,18 @@ class GoogleIdTokenSourceTest {
 
     private val data = mockk<Bundle>(relaxed = true)
 
-    // Makes the data parse to a credential holding the token "google-id-token".
+    // Makes the data parse to a credential holding the token "google-id-token" of one account.
     private fun parsesToToken() {
         val parsed = mockk<GoogleIdTokenCredential>()
         every { parsed.idToken } returns "google-id-token"
+        every { parsed.uniqueId } returns "google-account-id"
         mockkObject(GoogleIdTokenCredential.Companion)
         every { GoogleIdTokenCredential.createFrom(data) } returns parsed
     }
 
     @Test
-    @DisplayName("reads the ID token from a Google ID token credential")
-    fun `reads the id token`() {
+    @DisplayName("reads the ID token and the account's ID from a Google ID token credential")
+    fun `reads the chosen account`() {
         parsesToToken()
 
         val result =
@@ -48,7 +49,7 @@ class GoogleIdTokenSourceTest {
                 CustomCredential(GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL, data),
             )
 
-        assertEquals(GoogleIdTokenResult.Token("google-id-token"), result)
+        assertEquals(GoogleIdTokenResult.Token("google-id-token", "google-account-id"), result)
     }
 
     @Test

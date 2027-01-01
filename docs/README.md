@@ -334,7 +334,7 @@ func _on_value_changed(snapshot: RealtimeDatabaseSnapshot) -> void:
 | `link_anonymous_with_google()` | `void` | Links the currently signed-in anonymous account to a Google credential. Emits `link_with_google_success` or `link_with_google_failure`. When the Google account already belongs to another Firebase user (`credential_already_in_use`), keeps its credential for `sign_in_with_pending_credential()`. When the user signs out or another user signs in before Firebase answers, it fails with `no_user` or `user_mismatch`, although Firebase may have linked the first user. |
 | `has_pending_credential()` | `bool` | Returns `true` while a credential is kept for `sign_in_with_pending_credential()`. It is kept until it is used, `sign_out()` is called, or another Google sign-in, link or re-authentication starts. |
 | `sign_in_with_pending_credential()` | `void` | Signs in to the Firebase user that owns the Google account a link found in use, without showing the account picker again. Emits `auth_success` or `auth_failure`; with no credential kept, it fails with `no_pending_credential`. |
-| `reauthenticate_with_google()` | `void` | Shows Google's account picker and signs the current user in again, as calls such as `delete_current_user()` need when the last sign-in is some time ago (`requires_recent_login`). Emits `reauthenticate_success` or `reauthenticate_failure`; a Google account other than the user's own fails with `user_mismatch`. |
+| `reauthenticate_with_google()` | `void` | Shows Google's account picker and signs the current user in again, as calls such as `delete_current_user()` need when the last sign-in is some time ago (`requires_recent_login`). Emits `reauthenticate_success` or `reauthenticate_failure`; a Google account that isn't linked to the user fails with `user_mismatch`, and the user stays signed in. On Android, a user without a linked Google account whose sign-in has expired is signed out instead (`user_token_expired`). |
 | `is_provider_available(provider_id: String)` | `bool` | Returns `true` when this app can sign in with the provider: `google.com` once Google sign-in is set up (see [Platform-Specific Notes](#platform-specific-notes)), `password` and `anonymous` always. A provider turned off in the Firebase console still fails with `operation_not_allowed`. |
 | `is_signed_in()` | `bool` | Returns `true` if a user is currently signed in, `false` otherwise. |
 | `get_current_user()` | `FirebaseUser` | Returns a `FirebaseUser` for the currently signed-in user, or `null` if no user is signed in. |
@@ -440,14 +440,14 @@ Each code is also a constant of the class, e.g. `FirebaseAuthError.CANCELLED` fo
 | `email_already_in_use` | Another account uses the email address. |
 | `account_exists_with_different_credential` | An account with the same email address signs in another way. |
 | `requires_recent_login` | The call needs a recent sign-in, e.g. `delete_current_user()`. |
-| `user_mismatch` | The credential belongs to another user, e.g. `reauthenticate_with_google()` with another Google account, or the signed-in user changed before `link_anonymous_with_google()` or `reauthenticate_with_google()` ended. |
+| `user_mismatch` | The credential isn't the signed-in user's, e.g. `reauthenticate_with_google()` with another Google account, or the signed-in user changed before `link_anonymous_with_google()` or `reauthenticate_with_google()` ended. |
 | `operation_not_allowed` | The sign-in provider is turned off in the Firebase console. |
 | `invalid_credential` | The credential is malformed or has expired. With email enumeration protection on, the default for projects created since September 2023, it also stands for a wrong password or an unknown email address. |
 | `invalid_email` | The email address is malformed. |
 | `wrong_password` | The password is wrong (only without email enumeration protection). |
 | `weak_password` | The password is too weak. |
 | `user_disabled` | The account is disabled. |
-| `user_not_found` | No account matches (only without email enumeration protection). |
+| `user_not_found` | The signed-in user no longer exists, or no account has the email address (the latter only without email enumeration protection). On iOS, `reauthenticate_with_google()` reports a user who no longer exists as `user_mismatch`. |
 | `user_token_expired` | The user's sign-in has expired: sign in again. |
 | `no_user` | The call needs a signed-in user, who stays signed in until it ends. |
 | `not_anonymous` | Only an anonymous user can be linked. |

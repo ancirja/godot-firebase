@@ -63,8 +63,14 @@ object Fixtures {
     /**
      * Returns a mocked [UserInfo], an entry of [FirebaseUser.getProviderData].
      */
-    fun mockUserInfo(providerId: String): UserInfo =
-        mockk<UserInfo>().also { every { it.providerId } returns providerId }
+    fun mockUserInfo(
+        providerId: String,
+        uid: String = "uid-at-$providerId",
+    ): UserInfo =
+        mockk<UserInfo>().also {
+            every { it.providerId } returns providerId
+            every { it.uid } returns uid
+        }
 
     /**
      * Returns a mocked anonymous [FirebaseUser] (no email, no display name).

@@ -22,9 +22,13 @@ import java.util.concurrent.Executor
 
 /** The outcome of asking the user for a Google account. */
 sealed interface GoogleIdTokenResult {
-    /** The user chose an account; [idToken] signs in to Firebase. */
+    /**
+     * The user chose an account. [idToken] signs in to Firebase; [accountId] is the account's ID at
+     * Google, which Firebase keeps as the uid of the user's `google.com` provider entry.
+     */
     data class Token(
         val idToken: String,
+        val accountId: String,
     ) : GoogleIdTokenResult
 
     /** No token: the user closed the account picker, the device has no account, or the request failed. */
@@ -58,7 +62,7 @@ interface GoogleIdTokenSource {
  */
 class CredentialManagerIdTokenSource : GoogleIdTokenSource {
     companion object {
-        /** Reads the ID token from the credential a "Sign in with Google" request returned. */
+        /** Reads the chosen account from the credential a "Sign in with Google" request returned. */
         fun idTokenFrom(credential: Credential): GoogleIdTokenResult {
             if (credential !is CustomCredential ||
                 credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -68,7 +72,8 @@ class CredentialManagerIdTokenSource : GoogleIdTokenSource {
                 )
             }
             return try {
-                GoogleIdTokenResult.Token(GoogleIdTokenCredential.createFrom(credential.data).idToken)
+                val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                GoogleIdTokenResult.Token(googleCredential.idToken, googleCredential.uniqueId)
             } catch (e: GoogleIdTokenParsingException) {
                 GoogleIdTokenResult.Failure(e)
             }

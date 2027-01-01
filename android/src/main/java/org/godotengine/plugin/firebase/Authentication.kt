@@ -140,8 +140,8 @@ class Authentication(
             return
         }
         val uid = currentUser.uid
-        requestGoogleIdToken(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) { idToken ->
-            linkWithGoogle(idToken, uid, generation)
+        requestGoogleIdToken(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) { account ->
+            linkWithGoogle(account.idToken, uid, generation)
         }
     }
 
@@ -159,8 +159,8 @@ class Authentication(
             )
             return
         }
-        requestGoogleIdToken(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) { idToken ->
-            reauthenticate(idToken, uid)
+        requestGoogleIdToken(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) { account ->
+            reauthenticate(account, uid)
         }
     }
 
@@ -221,8 +221,9 @@ class Authentication(
     fun signInWithGoogle() {
         Log.d(TAG, "Signing in with Google.")
         pendingCredential.drop()
-        requestGoogleIdToken(OPERATION_SIGN_IN_WITH_GOOGLE, SIGNAL_AUTH_FAILURE) { idToken ->
-            signInWithCredential(OPERATION_SIGN_IN_WITH_GOOGLE, GoogleAuthProvider.getCredential(idToken, null))
+        requestGoogleIdToken(OPERATION_SIGN_IN_WITH_GOOGLE, SIGNAL_AUTH_FAILURE) { account ->
+            val credential = GoogleAuthProvider.getCredential(account.idToken, null)
+            signInWithCredential(OPERATION_SIGN_IN_WITH_GOOGLE, credential)
         }
     }
 
@@ -398,7 +399,7 @@ class Authentication(
     private fun requestGoogleIdToken(
         operation: String,
         failureSignal: String,
-        onIdToken: (String) -> Unit,
+        onAccountChosen: (GoogleIdTokenResult.Token) -> Unit,
     ) {
         val activity = activity
         val webClientId = webClientId
@@ -411,7 +412,7 @@ class Authentication(
             googleIdTokens.requestIdToken(activity, webClientId) { result ->
                 when (result) {
                     is GoogleIdTokenResult.Token -> {
-                        onIdToken(result.idToken)
+                        onAccountChosen(result)
                     }
 
                     is GoogleIdTokenResult.Failure -> {
@@ -480,13 +481,51 @@ class Authentication(
     }
 
     private fun reauthenticate(
-        idToken: String,
+        account: GoogleIdTokenResult.Token,
         uid: String,
     ) {
         val currentUser =
             userWhoAsked(uid, OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) ?: return
+        if (currentUser.googleAccountId() != null) {
+            reauthenticateIfLinked(currentUser, account)
+            return
+        }
+        // No Google account is known here, but one may have been linked on another device since the
+        // user was last loaded. Only this case reloads, because a reload signs out a user whose
+        // sign-in has expired, while re-authenticating with their own account would renew it.
         currentUser
-            .reauthenticate(GoogleAuthProvider.getCredential(idToken, null))
+            .reload()
+            .addOnSuccessListener {
+                val reloadedUser =
+                    userWhoAsked(uid, OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE)
+                        ?: return@addOnSuccessListener
+                reauthenticateIfLinked(reloadedUser, account)
+            }.addOnFailureListener { e ->
+                Log.w(TAG, "reload:failure", e)
+                fail(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE, e)
+            }
+    }
+
+    // Only the user's own Google account reaches Firebase. When nobody has used the chosen account
+    // with this app, Firebase's library takes the signed-in user for deleted and signs them out,
+    // although they only chose the wrong account.
+    private fun reauthenticateIfLinked(
+        currentUser: FirebaseUser,
+        account: GoogleIdTokenResult.Token,
+    ) {
+        if (currentUser.googleAccountId() != account.accountId) {
+            Log.w(TAG, "The chosen Google account isn't linked to the user.")
+            fail(
+                OPERATION_REAUTHENTICATE_WITH_GOOGLE,
+                SIGNAL_REAUTHENTICATE_FAILURE,
+                AuthErrorCodes.USER_MISMATCH,
+                "The chosen Google account isn't linked to the signed-in user.",
+            )
+            return
+        }
+        val uid = currentUser.uid
+        currentUser
+            .reauthenticate(GoogleAuthProvider.getCredential(account.idToken, null))
             .addOnSuccessListener {
                 val user =
                     userWhoAsked(uid, OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE)
@@ -494,11 +533,18 @@ class Authentication(
                 Log.d(TAG, "reauthenticate:success")
                 plugin.emitGodotSignal(SIGNAL_REAUTHENTICATE_SUCCESS, GodotFirebaseUser(user).getRawData())
             }.addOnFailureListener { e ->
-                // A Google account other than the user's own fails here as user_mismatch.
                 Log.w(TAG, "reauthenticate:failure", e)
                 fail(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE, e)
             }
     }
+
+    // The ID of the user's Google account: Firebase links one at most. It lists the ID alone, but
+    // writes it as an address in other answers: https://accounts.google.com/<ID>.
+    private fun FirebaseUser.googleAccountId(): String? =
+        providerData
+            .firstOrNull { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+            ?.uid
+            ?.substringAfterLast('/')
 
     private fun linkWithGoogle(
         idToken: String,

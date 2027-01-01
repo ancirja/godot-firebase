@@ -69,6 +69,9 @@ class AuthenticationTest {
     private lateinit var mockGodot: Godot
     private lateinit var authentication: Authentication
 
+    /** What the account picker answers once the user has chosen a Google account. */
+    private val chosenAccount = GoogleIdTokenResult.Token("google-id-token", "google-account-id")
+
     // -------------------------------------------------------------------------
     // Lifecycle
     // -------------------------------------------------------------------------
@@ -679,7 +682,7 @@ class AuthenticationTest {
             signInAs(anonymousUser)
             val answer = slot<OnSuccessListener<AuthResult>>()
             every { anonymousUser.linkWithCredential(any()) } returns Fixtures.pendingTask(answer)
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
 
             authentication.linkAnonymousWithGoogle()
 
@@ -729,7 +732,7 @@ class AuthenticationTest {
             signInAs(anonymousUser)
             every { anonymousUser.linkWithCredential(any()) } returns
                 Fixtures.failureTask(RuntimeException("Credential already in use"))
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
 
             authentication.linkAnonymousWithGoogle()
 
@@ -745,7 +748,7 @@ class AuthenticationTest {
             val signedInUser = Fixtures.mockFirebaseUser(uid = anonymousUser.uid)
             signInAs(signedInUser)
 
-            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+            googleIdTokens.pendingRequest!!(chosenAccount)
 
             verify { mockPlugin.emitGodotSignal("link_with_google_failure", "Current user is not anonymous.") }
             verify(exactly = 0) { signedInUser.linkWithCredential(any()) }
@@ -761,7 +764,7 @@ class AuthenticationTest {
 
             every { mockFirebaseAuth.signInWithCredential(any()) } returns
                 Fixtures.successTask(Fixtures.mockAuthResult(anonymousUser))
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
             authentication.signInWithGoogle()
 
             verify { mockFirebaseAuth.signInWithCredential(mockGoogleCredential) }
@@ -783,7 +786,7 @@ class AuthenticationTest {
             signInAs(user)
             every { mockFirebaseAuth.signInWithCredential(any()) } returns
                 Fixtures.successTask(Fixtures.mockAuthResult(user))
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
 
             authentication.signInWithGoogle()
 
@@ -809,7 +812,7 @@ class AuthenticationTest {
         fun `emits auth_failure when firebase sign-in fails`() {
             every { mockFirebaseAuth.signInWithCredential(any()) } returns
                 Fixtures.failureTask(RuntimeException("Invalid credential"))
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
 
             authentication.signInWithGoogle()
 
@@ -824,13 +827,13 @@ class AuthenticationTest {
     @Nested
     @DisplayName("reauthenticateWithGoogle()")
     inner class ReauthenticateWithGoogle {
-        @Test
+        @ParameterizedTest(name = "listed as {0}")
+        @ValueSource(strings = ["google-account-id", "https://accounts.google.com/google-account-id"])
         @DisplayName("re-authenticates the signed-in user with the Google account chosen in the account picker")
-        fun `reauthenticates with the chosen google account`() {
-            val user = Fixtures.mockFirebaseUser()
-            signInAs(user)
+        fun `reauthenticates with the chosen google account`(listedId: String) {
+            val user = signInLinkedTo(listedId)
             every { user.reauthenticate(any()) } returns Fixtures.successTask<Void?>(null)
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
 
             authentication.reauthenticateWithGoogle()
 
@@ -873,20 +876,111 @@ class AuthenticationTest {
         }
 
         @Test
-        @DisplayName("reports a Google account other than the user's as user_mismatch")
-        fun `reports the google account of another user`() {
+        @DisplayName("reports a Google account other than the user's as user_mismatch, without asking Firebase")
+        fun `reports the google account of somebody else`() {
+            val user = signInLinkedTo("google-account-of-the-user")
+            googleIdTokens.result = chosenAccount
+
+            authentication.reauthenticateWithGoogle()
+
+            val message = "The chosen Google account isn't linked to the signed-in user."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+            // Both can sign the user out: the first when the chosen account has no Firebase user, the
+            // second when the user's sign-in has expired.
+            verify(exactly = 0) { user.reauthenticate(any()) }
+            verify(exactly = 0) { user.reload() }
+        }
+
+        @Test
+        @DisplayName("reports a Google account as user_mismatch when the reloaded user has none")
+        fun `reports a google account that is linked nowhere`() {
             val user = Fixtures.mockFirebaseUser()
             signInAs(user)
-            every { user.reauthenticate(any()) } returns
-                Fixtures.failureTask(FirebaseAuthException("ERROR_USER_MISMATCH", "Mismatch"))
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            val reloaded = reauthenticateUntilReloaded(user)
+
+            reloaded.onSuccess(null)
+
+            val message = "The chosen Google account isn't linked to the signed-in user."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+            verify(exactly = 0) { user.reauthenticate(any()) }
+        }
+
+        @Test
+        @DisplayName("re-authenticates with a Google account that was linked on another device")
+        fun `looks for an account linked elsewhere`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            every { user.reauthenticate(any()) } returns Fixtures.successTask<Void?>(null)
+            val reloaded = reauthenticateUntilReloaded(user)
+
+            linkToGoogle(user, chosenAccount.accountId)
+            reloaded.onSuccess(null)
+
+            verify { user.reauthenticate(mockGoogleCredential) }
+            verifyUserSignal("reauthenticate_success", user)
+        }
+
+        @Test
+        @DisplayName("reports another user signed in while the user is reloaded as user_mismatch")
+        fun `reauthenticates only the user who asked after a reload`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            val reloaded = reauthenticateUntilReloaded(user)
+            val otherUser = Fixtures.mockFirebaseUser(uid = "uid-other")
+            linkToGoogle(otherUser, chosenAccount.accountId)
+            signInAs(otherUser)
+
+            reloaded.onSuccess(null)
+
+            val message = "The signed-in user changed before the call ended."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+            verify(exactly = 0) { otherUser.reauthenticate(any()) }
+        }
+
+        @Test
+        @DisplayName("reports a user who can't be reloaded with the reload's code")
+        fun `reports a failed reload`() {
+            val user = Fixtures.mockFirebaseUser()
+            signInAs(user)
+            every { user.reload() } returns Fixtures.failureTask(FirebaseNetworkException("Offline"))
+            googleIdTokens.result = chosenAccount
 
             authentication.reauthenticateWithGoogle()
 
             verifyReported(
-                authError("reauthenticate_with_google", "user_mismatch", "Mismatch"),
+                authError("reauthenticate_with_google", "network", "Offline"),
                 "reauthenticate_failure",
-                "Mismatch",
+                "Offline",
+            )
+            verify(exactly = 0) { user.reauthenticate(any()) }
+        }
+
+        @Test
+        @DisplayName("reports a re-authentication that Firebase refuses with Firebase's code")
+        fun `reports a refused reauthentication`() {
+            val user = signInLinkedTo(chosenAccount.accountId)
+            every { user.reauthenticate(any()) } returns
+                Fixtures.failureTask(FirebaseAuthException("ERROR_USER_DISABLED", "Disabled"))
+            googleIdTokens.result = chosenAccount
+
+            authentication.reauthenticateWithGoogle()
+
+            verifyReported(
+                authError("reauthenticate_with_google", "user_disabled", "Disabled"),
+                "reauthenticate_failure",
+                "Disabled",
             )
         }
 
@@ -898,7 +992,7 @@ class AuthenticationTest {
             authentication.reauthenticateWithGoogle()
             signOutState()
 
-            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+            googleIdTokens.pendingRequest!!(chosenAccount)
 
             verifyReported(
                 authError("reauthenticate_with_google", "no_user", "No user signed in."),
@@ -918,7 +1012,7 @@ class AuthenticationTest {
             every { otherUser.reauthenticate(any()) } returns Fixtures.successTask<Void?>(null)
             signInAs(otherUser)
 
-            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+            googleIdTokens.pendingRequest!!(chosenAccount)
 
             val message = "The signed-in user changed before the call ended."
             verifyReported(
@@ -963,13 +1057,36 @@ class AuthenticationTest {
             verify(exactly = 0) { mockPlugin.emitGodotSignal("reauthenticate_success", any()) }
         }
 
+        private fun signInLinkedTo(accountId: String): FirebaseUser {
+            val user = Fixtures.mockFirebaseUser()
+            linkToGoogle(user, accountId)
+            signInAs(user)
+            return user
+        }
+
+        private fun linkToGoogle(
+            user: FirebaseUser,
+            accountId: String,
+        ) {
+            every { user.providerData } returns
+                listOf(Fixtures.mockUserInfo("firebase"), Fixtures.mockUserInfo("google.com", accountId))
+        }
+
+        /** Starts a re-authentication that waits for [user]'s reload; returns what takes its answer. */
+        private fun reauthenticateUntilReloaded(user: FirebaseUser): OnSuccessListener<Void?> {
+            val listener = slot<OnSuccessListener<Void?>>()
+            every { user.reload() } returns Fixtures.pendingTask(listener)
+            googleIdTokens.result = chosenAccount
+            authentication.reauthenticateWithGoogle()
+            return listener.captured
+        }
+
         /** Starts a re-authentication that Firebase hasn't answered yet; returns what takes the answer. */
         private fun reauthenticateUntilFirebaseAnswers(): OnSuccessListener<Void?> {
-            val user = Fixtures.mockFirebaseUser()
-            signInAs(user)
+            val user = signInLinkedTo(chosenAccount.accountId)
             val listener = slot<OnSuccessListener<Void?>>()
             every { user.reauthenticate(any()) } returns Fixtures.pendingTask(listener)
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
             authentication.reauthenticateWithGoogle()
             return listener.captured
         }
@@ -990,7 +1107,7 @@ class AuthenticationTest {
             anonymousUser = Fixtures.mockAnonymousFirebaseUser()
             updatedCredential = mockk()
             signInAs(anonymousUser)
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
         }
 
         /** Firebase's answer for a Google account that belongs to another user, without an updated credential. */
@@ -1110,7 +1227,7 @@ class AuthenticationTest {
                     "reauthenticate_with_google" to authentication::reauthenticateWithGoogle,
                 )
             starts.forEach { (operation, start) ->
-                googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+                googleIdTokens.result = chosenAccount
                 refuseLink(inUse(updatedCredential))
                 assertTrue(authentication.hasPendingCredential()) { "kept before $operation" }
                 googleIdTokens.result = null
@@ -1284,7 +1401,7 @@ class AuthenticationTest {
         fun `reports a failed firebase sign-in with google`() {
             every { mockFirebaseAuth.signInWithCredential(any()) } returns
                 Fixtures.failureTask(FirebaseAuthException("ERROR_USER_DISABLED", "Disabled"))
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
 
             authentication.signInWithGoogle()
 
@@ -1342,7 +1459,7 @@ class AuthenticationTest {
             signInAs(anonymousUser)
             every { anonymousUser.linkWithCredential(any()) } returns
                 Fixtures.failureTask(FirebaseAuthException("ERROR_CREDENTIAL_ALREADY_IN_USE", "In use"))
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
 
             authentication.linkAnonymousWithGoogle()
 
@@ -1361,7 +1478,7 @@ class AuthenticationTest {
             authentication.linkAnonymousWithGoogle()
             signInAs(Fixtures.mockFirebaseUser(uid = anonymousUser.uid))
 
-            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+            googleIdTokens.pendingRequest!!(chosenAccount)
 
             verifyReported(
                 authError("link_anonymous_with_google", "not_anonymous", "Current user is not anonymous."),
@@ -1382,7 +1499,7 @@ class AuthenticationTest {
                 Fixtures.successTask(Fixtures.mockAuthResult(otherUser))
             signInAs(otherUser)
 
-            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Token("google-id-token"))
+            googleIdTokens.pendingRequest!!(chosenAccount)
 
             val message = "The signed-in user changed before the call ended."
             verifyReported(
@@ -1434,7 +1551,7 @@ class AuthenticationTest {
             signInAs(user)
             val listener = slot<OnSuccessListener<AuthResult>>()
             every { user.linkWithCredential(any()) } returns Fixtures.pendingTask(listener)
-            googleIdTokens.result = GoogleIdTokenResult.Token("google-id-token")
+            googleIdTokens.result = chosenAccount
             authentication.linkAnonymousWithGoogle()
             return listener.captured
         }
