@@ -20,6 +20,7 @@ final class AuthErrorCodesTests: XCTestCase {
 		let expected: [(AuthErrorCode, String)] = [
 			(.networkError, "network"),
 			(.tooManyRequests, "too_many_requests"),
+			(.quotaExceeded, "too_many_requests"),
 			(.credentialAlreadyInUse, "credential_already_in_use"),
 			(.emailAlreadyInUse, "email_already_in_use"),
 			(.accountExistsWithDifferentCredential, "account_exists_with_different_credential"),

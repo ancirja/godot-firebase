@@ -20,7 +20,11 @@ const NO_CREDENTIAL := "no_credential"
 const UNAVAILABLE := "unavailable"
 ## Google sign-in isn't set up, e.g. the web client ID (Android) or the client ID or its URL scheme (iOS) is missing.
 const NOT_CONFIGURED := "not_configured"
+## Firebase couldn't be reached, e.g. without internet or after a timeout. On Android, a connection that is
+## refused or breaks off reports [constant UNKNOWN] instead.
 const NETWORK := "network"
+## Too many requests from this device, or the project's quota is used up. On iOS, too many password reset
+## emails report [constant UNKNOWN].
 const TOO_MANY_REQUESTS := "too_many_requests"
 ## The Google account belongs to another Firebase user.
 const CREDENTIAL_ALREADY_IN_USE := "credential_already_in_use"
@@ -43,8 +47,9 @@ const WRONG_PASSWORD := "wrong_password"
 const WEAK_PASSWORD := "weak_password"
 const USER_DISABLED := "user_disabled"
 ## The signed-in user no longer exists, or no account has the email address. The latter only without email
-## enumeration protection; see [constant INVALID_CREDENTIAL]. On iOS, a re-authentication reports a user who no
-## longer exists as [constant USER_MISMATCH].
+## enumeration protection; see [constant INVALID_CREDENTIAL]. On Android, a re-authentication also reports it for a
+## Google account that was unlinked from the user elsewhere. On iOS, it reports a user who no longer exists as
+## [constant USER_MISMATCH].
 const USER_NOT_FOUND := "user_not_found"
 const USER_TOKEN_EXPIRED := "user_token_expired"
 ## The call needs a signed-in user, who stays signed in until it ends.
