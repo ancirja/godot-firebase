@@ -36,7 +36,7 @@ object AuthErrorCodes {
     const val REQUIRES_RECENT_LOGIN = "requires_recent_login"
     const val USER_MISMATCH = "user_mismatch"
 
-    // The sign-in provider is turned off in the Firebase console.
+    // The sign-in provider, or creating or deleting accounts, is turned off in the Firebase console.
     const val OPERATION_NOT_ALLOWED = "operation_not_allowed"
 
     const val INVALID_CREDENTIAL = "invalid_credential"
@@ -64,6 +64,7 @@ object AuthErrorCodes {
             "ERROR_REQUIRES_RECENT_LOGIN" to REQUIRES_RECENT_LOGIN,
             "ERROR_USER_MISMATCH" to USER_MISMATCH,
             "ERROR_OPERATION_NOT_ALLOWED" to OPERATION_NOT_ALLOWED,
+            "ERROR_ADMIN_RESTRICTED_OPERATION" to OPERATION_NOT_ALLOWED,
             "ERROR_INVALID_CREDENTIAL" to INVALID_CREDENTIAL,
             "ERROR_INVALID_EMAIL" to INVALID_EMAIL,
             "ERROR_WRONG_PASSWORD" to WRONG_PASSWORD,

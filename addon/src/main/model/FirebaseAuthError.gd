@@ -29,7 +29,7 @@ const ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL := "account_exists_with_different
 const REQUIRES_RECENT_LOGIN := "requires_recent_login"
 ## The credential isn't the signed-in user's, or the signed-in user changed before the call ended.
 const USER_MISMATCH := "user_mismatch"
-## The sign-in provider is turned off in the Firebase console.
+## The sign-in provider, or creating or deleting accounts, is turned off in the Firebase console.
 const OPERATION_NOT_ALLOWED := "operation_not_allowed"
 ## Malformed or expired. With email enumeration protection on, also a wrong password or an unknown email address.
 const INVALID_CREDENTIAL := "invalid_credential"

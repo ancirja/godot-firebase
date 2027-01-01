@@ -33,7 +33,8 @@ enum AuthErrorCodes {
 	static let requiresRecentLogin = "requires_recent_login"
 	static let userMismatch = "user_mismatch"
 
-	/// The sign-in provider is turned off in the Firebase console.
+	/// The sign-in provider, or creating or deleting accounts, is turned off in
+	/// the Firebase console.
 	static let operationNotAllowed = "operation_not_allowed"
 
 	static let invalidCredential = "invalid_credential"
@@ -63,6 +64,7 @@ enum AuthErrorCodes {
 		AuthErrorCode.requiresRecentLogin.rawValue: requiresRecentLogin,
 		AuthErrorCode.userMismatch.rawValue: userMismatch,
 		AuthErrorCode.operationNotAllowed.rawValue: operationNotAllowed,
+		AuthErrorCode.adminRestrictedOperation.rawValue: operationNotAllowed,
 		AuthErrorCode.invalidCredential.rawValue: invalidCredential,
 		AuthErrorCode.invalidEmail.rawValue: invalidEmail,
 		AuthErrorCode.wrongPassword.rawValue: wrongPassword,

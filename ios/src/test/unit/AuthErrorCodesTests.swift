@@ -26,6 +26,7 @@ final class AuthErrorCodesTests: XCTestCase {
 			(.requiresRecentLogin, "requires_recent_login"),
 			(.userMismatch, "user_mismatch"),
 			(.operationNotAllowed, "operation_not_allowed"),
+			(.adminRestrictedOperation, "operation_not_allowed"),
 			(.invalidCredential, "invalid_credential"),
 			(.invalidEmail, "invalid_email"),
 			(.wrongPassword, "wrong_password"),

@@ -42,6 +42,7 @@ class AuthErrorCodesTest {
         "ERROR_REQUIRES_RECENT_LOGIN, requires_recent_login",
         "ERROR_USER_MISMATCH, user_mismatch",
         "ERROR_OPERATION_NOT_ALLOWED, operation_not_allowed",
+        "ERROR_ADMIN_RESTRICTED_OPERATION, operation_not_allowed",
         "ERROR_INVALID_CREDENTIAL, invalid_credential",
         "ERROR_INVALID_EMAIL, invalid_email",
         "ERROR_WRONG_PASSWORD, wrong_password",
