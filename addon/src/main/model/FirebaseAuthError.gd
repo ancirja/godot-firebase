@@ -47,8 +47,9 @@ const WRONG_PASSWORD := "wrong_password"
 const WEAK_PASSWORD := "weak_password"
 const USER_DISABLED := "user_disabled"
 ## The signed-in user no longer exists, or no account has the email address. The latter only without email
-## enumeration protection; see [constant INVALID_CREDENTIAL]. On iOS, a re-authentication reports a user who no
-## longer exists as [constant USER_MISMATCH].
+## enumeration protection; see [constant INVALID_CREDENTIAL]. On Android, a re-authentication also reports it for a
+## Google account that was unlinked from the user elsewhere. On iOS, it reports a user who no longer exists as
+## [constant USER_MISMATCH].
 const USER_NOT_FOUND := "user_not_found"
 const USER_TOKEN_EXPIRED := "user_token_expired"
 ## The call needs a signed-in user, who stays signed in until it ends.

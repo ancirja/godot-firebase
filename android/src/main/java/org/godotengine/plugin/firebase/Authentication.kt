@@ -539,7 +539,9 @@ class Authentication(
         }
         // No Google account is known here, but one may have been linked on another device since the
         // user was last loaded. Only this case reloads, because a reload signs out a user whose
-        // sign-in has expired, while re-authenticating with their own account would renew it.
+        // sign-in has expired, while re-authenticating with their own account would renew it. The
+        // price, once the known account was unlinked or replaced elsewhere: a new one is refused as
+        // USER_MISMATCH until the next sign-in, and the old one still reaches Firebase.
         currentUser
             .reload()
             .addOnSuccessListener {
@@ -553,9 +555,10 @@ class Authentication(
             }
     }
 
-    // Only the user's own Google account reaches Firebase. When nobody has used the chosen account
-    // with this app, Firebase's library takes the signed-in user for deleted and signs them out,
-    // although they only chose the wrong account.
+    // Only the Google account last known as the user's reaches Firebase. When no user of this app has
+    // the chosen account, Firebase's library takes the signed-in user for deleted and signs them out,
+    // although they only chose the wrong account. That still happens with an account that was
+    // unlinked from them elsewhere since they were last loaded.
     private fun reauthenticateIfLinked(
         currentUser: FirebaseUser,
         account: GoogleIdTokenResult.Token,
