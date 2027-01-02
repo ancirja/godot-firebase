@@ -24,6 +24,17 @@ public final class ListenerToken {
 	init(key: String) { self.key = key }
 }
 
+// MARK: - FirestoreSnapshot
+
+/// A document as Firestore read it: its fields and where they came from.
+public struct FirestoreSnapshot {
+	let data: [String: Any]
+	/// The fields came from the copy on the device instead of the server.
+	let isFromCache: Bool
+	/// The fields include writes from this device that the server has not confirmed yet.
+	let hasPendingWrites: Bool
+}
+
 // MARK: - FirestoreBackend
 
 /// Abstracts every Firebase Firestore SDK call made by the `Firestore` class.
@@ -66,12 +77,12 @@ public protocol FirestoreBackend: AnyObject {
 	)
 
 	/// Fetch a single document.
-	/// Completion receives `(data, nil)` on success, `(nil, nil)` when the
+	/// Completion receives `(snapshot, nil)` on success, `(nil, nil)` when the
 	/// document does not exist, or `(nil, error)` on failure.
 	func getDocument(
 		collection: String,
 		documentId: String,
-		completion: @escaping ([String: Any]?, Error?) -> Void
+		completion: @escaping (FirestoreSnapshot?, Error?) -> Void
 	)
 
 	/// Fetch all documents in a collection, keyed by Firestore document ID.
@@ -100,7 +111,7 @@ public protocol FirestoreBackend: AnyObject {
 	func addSnapshotListener(
 		collection: String,
 		documentId: String,
-		onChange: @escaping ([String: Any]?, Error?) -> Void
+		onChange: @escaping (FirestoreSnapshot?, Error?) -> Void
 	) -> ListenerToken
 
 	/// Detach a previously attached snapshot listener.
@@ -154,6 +165,16 @@ public protocol FirestoreBackend: AnyObject {
 
 	private func listenerKey(collection: String, documentId: String) -> String {
 		"\(collection)/\(documentId)"
+	}
+
+	private func makeDocument(
+		_ collection: String, documentId: String, snapshot: FirestoreSnapshot
+	) -> FirestoreDocument {
+		let document = FirestoreDocument(collection: collection, documentId: documentId, documentData: nil)
+		document.populateDocumentData(snapshot.data)
+		document.isFromCache = snapshot.isFromCache
+		document.hasPendingWrites = snapshot.hasPendingWrites
+		return document
 	}
 
 	// MARK: - Write Operations
@@ -240,7 +261,7 @@ public protocol FirestoreBackend: AnyObject {
 	@objc func getDocument(_ collection: String, documentId: String) {
 		backend.getDocument(
 			collection: collection, documentId: documentId
-		) { [weak self] (data: [String: Any]?, error: Error?) in
+		) { [weak self] (snapshot: FirestoreSnapshot?, error: Error?) in
 			guard let self else { return }
 
 			if let error {
@@ -250,16 +271,15 @@ public protocol FirestoreBackend: AnyObject {
 				return
 			}
 
-			guard let data else {
+			guard let snapshot else {
 				self.emitter.emitDocumentQueryFailed(
 					FirestoreError(collection: collection, documentId: documentId,
 						error: "Document not found."))
 				return
 			}
 
-			let document = FirestoreDocument(collection: collection, documentId: documentId, documentData: nil)
-			document.populateDocumentData(data)
-			self.emitter.emitDocumentQueryCompleted(document)
+			self.emitter.emitDocumentQueryCompleted(
+				self.makeDocument(collection, documentId: documentId, snapshot: snapshot))
 		}
 	}
 
@@ -303,10 +323,8 @@ public protocol FirestoreBackend: AnyObject {
 			}
 
 			let rows = documents ?? []
-			let byId = Dictionary(rows.map { ($0.id, $0.data) }, uniquingKeysWith: { first, _ in first })
 			let result = FirestoreResult(collection: collection, documents: nil)
-			result.populateDocuments(byId)
-			result.populateDocumentIds(rows.map { $0.id })
+			result.populateDocuments(rows.map { $0.data }, withIds: rows.map { $0.id })
 			self.emitter.emitQueryCompleted(requestId, result: result)
 		}
 	}
@@ -358,7 +376,7 @@ public protocol FirestoreBackend: AnyObject {
 
 		let token = backend.addSnapshotListener(
 			collection: collection, documentId: documentId
-		) { [weak self] (data: [String: Any]?, error: Error?) in
+		) { [weak self] (snapshot: FirestoreSnapshot?, error: Error?) in
 			guard let self else { return }
 
 			if let error {
@@ -367,11 +385,10 @@ public protocol FirestoreBackend: AnyObject {
 				return
 			}
 
-			guard let data else { return }   // deletion / non-existence — ignore
+			guard let snapshot else { return }   // deletion / non-existence — ignore
 
-			let document = FirestoreDocument(collection: collection, documentId: documentId, documentData: nil)
-			document.populateDocumentData(data)
-			self.emitter.emitDocumentChanged(document)
+			self.emitter.emitDocumentChanged(
+				self.makeDocument(collection, documentId: documentId, snapshot: snapshot))
 		}
 
 		listenerTokens[key] = token

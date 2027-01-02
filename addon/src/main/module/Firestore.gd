@@ -46,12 +46,12 @@ func _connect_signals() -> void:
 
 func add_document(document: FirestoreDocument) -> void:
 	if _plugin_singleton:
-		_plugin_singleton.add_document(document.get_raw_data())
+		_plugin_singleton.add_document(_data_to_write(document))
 
 
 func set_document(document: FirestoreDocument, merge: bool = false) -> void:
 	if _plugin_singleton:
-		_plugin_singleton.set_document(document.get_raw_data(), merge)
+		_plugin_singleton.set_document(_data_to_write(document), merge)
 
 
 func get_document(collection: String, documentId: String) -> void:
@@ -69,19 +69,19 @@ func get_collection(collection: String) -> void:
 # document id. The answer is query_completed or query_failed, tagged with [param request_id].
 func run_query(request_id: String, collection: String, query: Dictionary = {}) -> void:
 	if _plugin_singleton:
-		_plugin_singleton.run_query(request_id, collection, JSON.stringify(query))
+		_plugin_singleton.run_query(request_id, collection, _query_to_json(query))
 
 
 # Counts the documents [param query] matches on the server (its "limit", if any, caps the count)
 # without downloading them. The answer is count_completed or query_failed.
 func run_count(request_id: String, collection: String, query: Dictionary = {}) -> void:
 	if _plugin_singleton:
-		_plugin_singleton.run_count(request_id, collection, JSON.stringify(query))
+		_plugin_singleton.run_count(request_id, collection, _query_to_json(query))
 
 
 func update_document(document: FirestoreDocument) -> void:
 	if _plugin_singleton:
-		_plugin_singleton.update_document(document.get_raw_data())
+		_plugin_singleton.update_document(_data_to_write(document))
 
 
 func delete_document(collection: String, documentId: String) -> void:
@@ -97,6 +97,22 @@ func track_document(collection: String, documentId: String) -> void:
 func stop_tracking_document(collection: String, documentId: String) -> void:
 	if _plugin_singleton:
 		_plugin_singleton.stop_tracking_document(collection, documentId)
+
+
+# Leaves out where the fields were read from: the native side can send the data of a write back, and
+# its result would then tell where an earlier read came from. It works on a copy, because [param
+# document] must still tell.
+func _data_to_write(document: FirestoreDocument) -> Dictionary:
+	var data: Dictionary = document.get_raw_data().duplicate()
+	data.erase(FirestoreDocument.IS_FROM_CACHE_PROPERTY)
+	data.erase(FirestoreDocument.HAS_PENDING_WRITES_PROPERTY)
+	return data
+
+
+# With full_precision, because JSON.stringify() rounds floats otherwise, and a filter for a rounded
+# number misses documents that hold the exact one.
+func _query_to_json(query: Dictionary) -> String:
+	return JSON.stringify(query, "", true, true)
 
 
 func _on_document_written(document: Dictionary) -> void:

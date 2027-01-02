@@ -9,6 +9,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.gms.tasks.OnFailureListener
 import com.google.android.gms.tasks.OnSuccessListener
+import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.AuthCredential
@@ -1160,6 +1161,24 @@ class AuthenticationTest {
         }
 
         @Test
+        @DisplayName("reports another user signed in before the picker failed as user_mismatch")
+        fun `reports no failed picker to another user`() {
+            signInAs(Fixtures.mockFirebaseUser())
+            authentication.reauthenticateWithGoogle()
+            signInAs(Fixtures.mockFirebaseUser(uid = "uid-other"))
+
+            val cancelled = GetCredentialCancellationException("Cancelled")
+            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Failure(cancelled))
+
+            val message = "The signed-in user changed before the call ended."
+            verifyReported(
+                authError("reauthenticate_with_google", "user_mismatch", message),
+                "reauthenticate_failure",
+                message,
+            )
+        }
+
+        @Test
         @DisplayName("reports another user signed in before Firebase answered as user_mismatch")
         fun `reports no success once another user signed in`() {
             val answer = reauthenticateUntilFirebaseAnswers()
@@ -1393,6 +1412,71 @@ class AuthenticationTest {
 
                 assertFalse(authentication.hasPendingCredential()) { "kept after $operation started" }
             }
+        }
+
+        /** The sign-ins without Google, by the names GDScript calls them by. Firebase gives each [answer]. */
+        private fun otherSignIns(answer: Task<AuthResult>): Map<String, () -> Unit> {
+            every { mockFirebaseAuth.createUserWithEmailAndPassword(any(), any()) } returns answer
+            every { mockFirebaseAuth.signInWithEmailAndPassword(any(), any()) } returns answer
+            every { mockFirebaseAuth.signInAnonymously() } returns answer
+            return mapOf(
+                "create_user" to { authentication.createUser("user@example.com", "password") },
+                "sign_in" to { authentication.signIn("user@example.com", "password") },
+                "sign_in_anonymously" to authentication::signInAnonymously,
+            )
+        }
+
+        @Test
+        @DisplayName("drops the credential before create_user, sign_in or sign_in_anonymously reports its success")
+        fun `drops the credential when another user signs in`() {
+            val newUser = Fixtures.mockFirebaseUser()
+            val onSuccess = slot<OnSuccessListener<AuthResult>>()
+            var keptWhenReported: Boolean? = null
+            every { mockPlugin.emitGodotSignal("auth_success", any()) } answers {
+                keptWhenReported = authentication.hasPendingCredential()
+            }
+            otherSignIns(Fixtures.pendingTask(onSuccess)).forEach { (operation, signIn) ->
+                signInAs(anonymousUser)
+                refuseLink(inUse(updatedCredential))
+                assertTrue(authentication.hasPendingCredential()) { "kept before $operation" }
+                // sign_in_anonymously() needs nobody signed in, as after delete_current_user().
+                signOutState()
+                keptWhenReported = null
+
+                signIn()
+                signInAs(newUser)
+                onSuccess.captured.onSuccess(Fixtures.mockAuthResult(newUser))
+
+                assertEquals(false, keptWhenReported) { "kept when $operation reported its success" }
+            }
+        }
+
+        @Test
+        @DisplayName("keeps the credential when create_user, sign_in or sign_in_anonymously fails")
+        fun `keeps the credential when another sign-in fails`() {
+            refuseLink(inUse(updatedCredential))
+            signOutState()
+            val failure = Fixtures.failureTask<AuthResult>(FirebaseNetworkException("Network error"))
+
+            otherSignIns(failure).forEach { (operation, signIn) ->
+                signIn()
+
+                assertTrue(authentication.hasPendingCredential()) { "dropped by a failed $operation" }
+            }
+        }
+
+        @Test
+        @DisplayName("signs in with the credential after delete_current_user deleted the anonymous user")
+        fun `keeps the credential for a deleted user`() {
+            refuseLink(inUse(updatedCredential))
+            every { anonymousUser.delete() } returns Fixtures.successTask<Void?>(null)
+            authentication.deleteCurrentUser()
+            signOutState()
+            every { mockFirebaseAuth.signInWithCredential(any()) } returns Fixtures.pendingTask(slot())
+
+            authentication.signInWithPendingCredential()
+
+            verify { mockFirebaseAuth.signInWithCredential(updatedCredential) }
         }
 
         @Test
@@ -1683,6 +1767,23 @@ class AuthenticationTest {
             )
             verify(exactly = 0) { anonymousUser.linkWithCredential(any()) }
             verify(exactly = 0) { otherUser.linkWithCredential(any()) }
+        }
+
+        @Test
+        @DisplayName("reports a user who signed out before the picker failed on the link as no_user")
+        fun `reports no failed picker once the user signed out`() {
+            signInAs(Fixtures.mockAnonymousFirebaseUser())
+            authentication.linkAnonymousWithGoogle()
+            signOutState()
+
+            val cancelled = GetCredentialCancellationException("Cancelled")
+            googleIdTokens.pendingRequest!!(GoogleIdTokenResult.Failure(cancelled))
+
+            verifyReported(
+                authError("link_anonymous_with_google", "no_user", "No user signed in."),
+                "link_with_google_failure",
+                "No user signed in.",
+            )
         }
 
         @Test

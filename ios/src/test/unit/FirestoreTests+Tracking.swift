@@ -73,6 +73,25 @@ extension FirestoreTests {
 		XCTAssertEqual(data["level"] as? Int, 5)
 	}
 
+	func test_trackDocument_emittedChange_tellsWhereItsDataCameFrom() {
+		backend.snapshotData = ["level": NSNumber(value: 5)]
+		sut.trackDocument(FirestoreFixtures.defaultCollection, documentId: FirestoreFixtures.defaultDocumentId)
+
+		for (isFromCache, hasPendingWrites) in [(true, false), (false, true), (false, false)] {
+			backend.isFromCache = isFromCache
+			backend.hasPendingWrites = hasPendingWrites
+
+			backend.fireSnapshot(
+				collection: FirestoreFixtures.defaultCollection,
+				documentId: FirestoreFixtures.defaultDocumentId
+			)
+
+			let sent = emitter.lastDocumentChanged?.rawDataDictionary ?? [:]
+			XCTAssertEqual(sent["is_from_cache"] as? Bool, isFromCache)
+			XCTAssertEqual(sent["has_pending_writes"] as? Bool, hasPendingWrites)
+		}
+	}
+
 	func test_trackDocument_multipleSnapshots_emitsEachChange() {
 		backend.snapshotData = ["v": "1"]
 		sut.trackDocument(FirestoreFixtures.defaultCollection, documentId: FirestoreFixtures.defaultDocumentId)

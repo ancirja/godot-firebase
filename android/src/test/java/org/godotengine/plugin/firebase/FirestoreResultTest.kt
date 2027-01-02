@@ -6,6 +6,7 @@ package org.godotengine.plugin.firebase.model
 import org.godotengine.godot.Dictionary
 import org.godotengine.plugin.firebase.fixtures.FirestoreFixtures
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -169,6 +170,18 @@ class FirestoreResultTest {
             val entry = result.documents["doc-1"] as Dictionary
             val documentData = entry[FirestoreDocument.DOCUMENT_DATA_PROPERTY] as Dictionary
             assertEquals(99, documentData["score"])
+        }
+
+        @Test
+        @DisplayName("document entries don't tell where they came from, as on iOS")
+        fun `document entry leaves the origin out`() {
+            val docs = listOf(FirestoreFixtures.mockDocumentSnapshot(id = "doc-1", isFromCache = true))
+            val qs = FirestoreFixtures.mockQuerySnapshot(documents = docs)
+            val result = FirestoreResult("players", qs)
+
+            val entry = result.documents["doc-1"] as Dictionary
+            assertFalse(entry.containsKey("is_from_cache"))
+            assertFalse(entry.containsKey("has_pending_writes"))
         }
 
         @Test

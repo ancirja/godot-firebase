@@ -142,6 +142,17 @@ extension FirestoreTests {
 		XCTAssertEqual(emitter.queryResults.first?.result.documentIds(), ["Ștefan-ü"])
 	}
 
+	// Firestore tells "é" as one character from "e" with an accent after it; Swift calls them equal.
+	func test_runQuery_idsThatSwiftCallsEqual_keepTheirOwnDocuments() {
+		backend.queryRows = [(id: "caf\u{e9}", data: ["stars": 9]), (id: "cafe\u{301}", data: ["stars": 3])]
+
+		sut.runQuery("r1", collection: "profiles", queryJson: "{}")
+
+		let result = emitter.queryResults.first?.result
+		XCTAssertEqual(result?.document(withId: "caf\u{e9}")?.documentDataAsDictionary()["stars"] as? Int, 9)
+		XCTAssertEqual(result?.document(withId: "cafe\u{301}")?.documentDataAsDictionary()["stars"] as? Int, 3)
+	}
+
 	func test_runQuery_backendError_emitsQueryFailedWithRequestId() {
 		backend.runQueryError = FirestoreFixtures.makeError("Offline")
 
@@ -241,6 +252,19 @@ final class FirestoreQuerySpecTests: XCTestCase {
 		XCTAssertEqual(spec.filters[1].value as? Double, 1.5)
 		XCTAssertEqual(spec.filters[2].value as? Bool, true)
 		XCTAssertTrue(spec.filters[3].value is NSNull)
+	}
+
+	// JSONSerialization returns "a" and "b" as NSDecimalNumber, whose doubleValue is slightly off, and
+	// "c" as an ordinary NSNumber, whose text is rounded.
+	func test_parse_keepsEveryDigitOfADecimal() throws {
+		let spec = try FirestoreQuerySpec.parse(#"""
+			{"where": [["a", "==", 0.007374683022499085], ["b", "in", [0.032449533228875116]],
+			["c", "==", 0.30000000000000004]]}
+			"""#)
+
+		XCTAssertEqual(spec.filters[0].value as? Double, 0.007374683022499085)
+		XCTAssertEqual(spec.filters[1].value as? [Double], [0.032449533228875116])
+		XCTAssertEqual(spec.filters[2].value as? Double, 0.30000000000000004)
 	}
 
 	func test_parse_rejectsInvalidSpecs() {

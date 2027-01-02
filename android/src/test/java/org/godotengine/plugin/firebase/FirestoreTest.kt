@@ -101,6 +101,16 @@ class FirestoreTest {
         clearAllMocks()
     }
 
+    // What a snapshot's metadata can tell: is it from the cache, does it have pending writes?
+    private val origins = listOf(true to false, false to true, false to false)
+
+    /** What each document sent with [signal] tells about its origin, null for a missing key. */
+    private fun sentOrigins(signal: String): List<Pair<Any?, Any?>> {
+        val documents = mutableListOf<Dictionary>()
+        verify { mockPlugin.emitGodotSignal(signal, capture(documents)) }
+        return documents.map { it["is_from_cache"] to it["has_pending_writes"] }
+    }
+
     // =========================================================================
     // firestoreSignals()
     // =========================================================================
@@ -376,6 +386,23 @@ class FirestoreTest {
             firestoreUnderTest.getDocument("test-collection", "doc-nested")
 
             verify { mockPlugin.emitGodotSignal("document_query_completed", any()) }
+        }
+
+        @Test
+        @DisplayName("tells whether the document came from the cache and has pending writes")
+        fun `tells where the document came from`() {
+            for ((isFromCache, hasPendingWrites) in origins) {
+                val snapshot =
+                    FirestoreFixtures.mockDocumentSnapshot(
+                        isFromCache = isFromCache,
+                        hasPendingWrites = hasPendingWrites,
+                    )
+                every { mockDocRef.get() } returns Fixtures.successTask(snapshot)
+
+                firestoreUnderTest.getDocument("test-collection", "doc-123")
+            }
+
+            assertEquals(origins, sentOrigins("document_query_completed"))
         }
     }
 
@@ -773,6 +800,26 @@ class FirestoreTest {
             listenerSlot.captured.onEvent(snapshot, null)
 
             verify { mockPlugin.emitGodotSignal("document_changed", any()) }
+        }
+
+        @Test
+        @DisplayName("tells whether the change came from the cache and has pending writes")
+        fun `tells where the change came from`() {
+            val mockReg = FirestoreFixtures.mockListenerRegistration()
+            val listenerSlot = slot<EventListener<com.google.firebase.firestore.DocumentSnapshot>>()
+            every { mockDocRef.addSnapshotListener(capture(listenerSlot)) } returns mockReg
+
+            firestoreUnderTest.trackDocument("test-collection", "doc-123")
+            for ((isFromCache, hasPendingWrites) in origins) {
+                val snapshot =
+                    FirestoreFixtures.mockDocumentSnapshot(
+                        isFromCache = isFromCache,
+                        hasPendingWrites = hasPendingWrites,
+                    )
+                listenerSlot.captured.onEvent(snapshot, null)
+            }
+
+            assertEquals(origins, sentOrigins("document_changed"))
         }
     }
 

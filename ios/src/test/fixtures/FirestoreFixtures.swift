@@ -147,6 +147,10 @@ final class MockFirestoreBackend: FirestoreBackend {
 	/// Data returned by `getDocument` on success.
 	var documentData: [String: Any]?
 
+	/// Where `documentData` and `snapshotData` say they came from.
+	var isFromCache: Bool = false
+	var hasPendingWrites: Bool = false
+
 	/// Non-nil → `getCollection` completion delivers this error.
 	var getCollectionError: Error?
 
@@ -173,7 +177,7 @@ final class MockFirestoreBackend: FirestoreBackend {
 	// -----------------------------------------------------------------------
 
 	/// Active listeners stored by "collection/documentId" key.
-	private var listeners: [String: ([String: Any]?, Error?) -> Void] = [:]
+	private var listeners: [String: (FirestoreSnapshot?, Error?) -> Void] = [:]
 
 	/// Data delivered to the snapshot callback when `fireSnapshot` is called.
 	var snapshotData: [String: Any]?
@@ -183,12 +187,16 @@ final class MockFirestoreBackend: FirestoreBackend {
 
 	/// Manually triggers the snapshot listener for the given path with `snapshotData`.
 	func fireSnapshot(collection: String, documentId: String) {
-		listeners["\(collection)/\(documentId)"]?(snapshotData, nil)
+		listeners["\(collection)/\(documentId)"]?(snapshot(of: snapshotData), nil)
 	}
 
 	/// Manually triggers the snapshot listener for the given path with `snapshotError`.
 	func fireSnapshotError(collection: String, documentId: String) {
 		listeners["\(collection)/\(documentId)"]?(nil, snapshotError)
+	}
+
+	private func snapshot(of data: [String: Any]?) -> FirestoreSnapshot? {
+		data.map { FirestoreSnapshot(data: $0, isFromCache: isFromCache, hasPendingWrites: hasPendingWrites) }
 	}
 
 	// -----------------------------------------------------------------------
@@ -252,7 +260,7 @@ final class MockFirestoreBackend: FirestoreBackend {
 	func getDocument(
 		collection: String,
 		documentId: String,
-		completion: @escaping ([String: Any]?, Error?) -> Void
+		completion: @escaping (FirestoreSnapshot?, Error?) -> Void
 	) {
 		getDocumentCallCount += 1
 		if let error = getDocumentError {
@@ -260,7 +268,7 @@ final class MockFirestoreBackend: FirestoreBackend {
 		} else if documentNotFound {
 			completion(nil, nil)        // exists == false
 		} else {
-			completion(documentData, nil)
+			completion(snapshot(of: documentData), nil)
 		}
 	}
 
@@ -308,7 +316,7 @@ final class MockFirestoreBackend: FirestoreBackend {
 	func addSnapshotListener(
 		collection: String,
 		documentId: String,
-		onChange: @escaping ([String: Any]?, Error?) -> Void
+		onChange: @escaping (FirestoreSnapshot?, Error?) -> Void
 	) -> ListenerToken {
 		addListenerCallCount += 1
 		let key = "\(collection)/\(documentId)"
@@ -319,6 +327,19 @@ final class MockFirestoreBackend: FirestoreBackend {
 	func removeListener(token: ListenerToken) {
 		removeListenerCallCount += 1
 		listeners.removeValue(forKey: token.key)
+	}
+}
+
+// MARK: - FirestoreDocument
+
+extension FirestoreDocument {
+
+	/// The Dictionary that Godot receives. A missing key stays missing here, while the model's own
+	/// properties answer with a default. Swift can't read a Godot Dictionary, so it goes in as the
+	/// fields of another document, which come back converted.
+	var rawDataDictionary: [String: Any] {
+		FirestoreDocument(collection: "", documentId: "", documentData: getRawData())
+			.documentDataAsDictionary()
 	}
 }
 

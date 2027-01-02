@@ -7,6 +7,8 @@ class_name FirestoreDocument extends RefCounted
 const COLLECTION_PROPERTY := &"collection"
 const DOCUMENT_ID_PROPERTY := &"document_id"
 const DOCUMENT_DATA_PROPERTY := &"document_data"
+const IS_FROM_CACHE_PROPERTY := &"is_from_cache"
+const HAS_PENDING_WRITES_PROPERTY := &"has_pending_writes"
 
 var _data: Dictionary
 
@@ -54,6 +56,18 @@ func set_value(a_key, a_value) -> FirestoreDocument:
 		_data[DOCUMENT_DATA_PROPERTY] = {}
 	_data[DOCUMENT_DATA_PROPERTY][a_key] = a_value
 	return self
+
+
+## Whether the fields came from the copy kept on the device instead of the server, as when the device
+## is offline. Only documents from get_document() and track_document() tell; any other returns false.
+func is_from_cache() -> bool:
+	return _data.get(IS_FROM_CACHE_PROPERTY, false)
+
+
+## Whether the fields include writes from this device that the server has not confirmed yet. Only
+## documents from get_document() and track_document() tell; any other returns false.
+func has_pending_writes() -> bool:
+	return _data.get(HAS_PENDING_WRITES_PROPERTY, false)
 
 
 func get_raw_data() -> Dictionary:

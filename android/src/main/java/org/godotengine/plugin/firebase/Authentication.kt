@@ -118,6 +118,7 @@ class Authentication(
         auth
             .createUserWithEmailAndPassword(email, password)
             .addOnSuccessListener {
+                pendingCredential.drop()
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "User creation succeeded but user is null.")
@@ -162,7 +163,7 @@ class Authentication(
             return
         }
         val uid = currentUser.uid
-        requestGoogleIdToken(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE) { account ->
+        requestGoogleIdToken(OPERATION_LINK_ANONYMOUS_WITH_GOOGLE, SIGNAL_LINK_FAILURE, uid) { account ->
             linkWithGoogle(account.idToken, uid, generation)
         }
     }
@@ -181,7 +182,7 @@ class Authentication(
             )
             return
         }
-        requestGoogleIdToken(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE) { account ->
+        requestGoogleIdToken(OPERATION_REAUTHENTICATE_WITH_GOOGLE, SIGNAL_REAUTHENTICATE_FAILURE, uid) { account ->
             reauthenticate(account, uid)
         }
     }
@@ -231,6 +232,7 @@ class Authentication(
         auth
             .signInWithEmailAndPassword(email, password)
             .addOnSuccessListener {
+                pendingCredential.drop()
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "Authentication succeeded but user is null.")
@@ -279,6 +281,7 @@ class Authentication(
         auth
             .signInAnonymously()
             .addOnSuccessListener {
+                pendingCredential.drop()
                 val godotUser = getCurrentFirebaseUser()
                 if (godotUser == null) {
                     Log.e(TAG, "Anonymous sign-in succeeded but user is null.")
@@ -434,10 +437,12 @@ class Authentication(
     ) = fail(operation, failureSignal, AuthErrorCodes.of(error), error.message ?: "Unknown error")
 
     // Each request carries its own continuation, so a link that fails can never turn the next
-    // sign-in into a link.
+    // sign-in into a link. The uid is that of the user who asked for a link or a re-authentication;
+    // a sign-in has none.
     private fun requestGoogleIdToken(
         operation: String,
         failureSignal: String,
+        uid: String? = null,
         onAccountChosen: (GoogleIdTokenResult.Token) -> Unit,
     ) {
         val activity = activity
@@ -456,7 +461,9 @@ class Authentication(
 
                     is GoogleIdTokenResult.Failure -> {
                         Log.w(TAG, "Google sign-in failed", result.error)
-                        fail(operation, failureSignal, result.error)
+                        if (uid == null || userWhoAsked(uid, operation, failureSignal) != null) {
+                            fail(operation, failureSignal, result.error)
+                        }
                     }
                 }
             }
@@ -653,8 +660,9 @@ class Authentication(
 
     /**
      * The Google credential of a link that failed with credential_already_in_use, which
-     * sign_in_with_pending_credential signs in with. Each sign-out and each new Google flow drops it
-     * and starts a new generation, so a link answered late can't bring back what they dropped.
+     * sign_in_with_pending_credential signs in with. Each sign-out, each new Google flow and each other
+     * sign-in that succeeds drops it, so the next user can't end up in that Google account. Each also
+     * starts a new generation, so a link answered late can't bring back what they dropped.
      * GDScript calls on Godot's render thread and the link answers on the UI thread, hence the lock.
      */
     private class PendingCredential {

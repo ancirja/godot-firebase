@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SnapshotMetadata
 import io.mockk.every
 import io.mockk.mockk
 import org.godotengine.godot.Dictionary
@@ -74,19 +75,27 @@ object FirestoreFixtures {
      *
      * When [exists] is `false`, [DocumentSnapshot.data] returns `null` to
      * mirror Firestore's own behaviour for absent documents.
+     *
+     * [isFromCache] and [hasPendingWrites] are what its [SnapshotMetadata] tells.
      */
     fun mockDocumentSnapshot(
         id: String = "doc-123",
         collectionPath: String = "test-collection",
         data: Map<String, Any?> = mapOf("field" to "value"),
         exists: Boolean = true,
+        isFromCache: Boolean = false,
+        hasPendingWrites: Boolean = false,
     ): DocumentSnapshot {
         val docRef = mockDocumentReference(id, collectionPath)
+        val snapshotMetadata = mockk<SnapshotMetadata>()
+        every { snapshotMetadata.isFromCache } returns isFromCache
+        every { snapshotMetadata.hasPendingWrites() } returns hasPendingWrites
         return mockk<DocumentSnapshot>().also { snapshot ->
             every { snapshot.id } returns id
             every { snapshot.exists() } returns exists
             every { snapshot.data } returns if (exists) data else null
             every { snapshot.reference } returns docRef
+            every { snapshot.metadata } returns snapshotMetadata
         }
     }
 
